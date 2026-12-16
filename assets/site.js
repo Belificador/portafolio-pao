@@ -199,6 +199,22 @@
     }
   }
 
+  // Acceso discreto al panel: 3 clics seguidos en el logo del encabezado → /admin.
+  // Un clic normal sigue yendo al inicio (con una espera mínima para poder contar).
+  var logoN = 0, logoT = null;
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest && e.target.closest(".hd > a.sk");
+    if (!a || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    clearTimeout(logoT);
+    if (++logoN >= 3) { logoN = 0; location.href = "admin/"; return; }
+    logoT = setTimeout(function () { logoN = 0; location.href = a.href; }, 380);
+  }, true);
+  // evita que el triple clic seleccione el texto del logo
+  document.addEventListener("mousedown", function (e) {
+    if (e.detail > 1 && e.target.closest && e.target.closest(".hd > a.sk")) e.preventDefault();
+  }, true);
+
   document.addEventListener("click", function (e) {
     var t = e.target.closest && e.target.closest("[data-cotizar]");
     if (t) { e.preventDefault(); open(); return; }
