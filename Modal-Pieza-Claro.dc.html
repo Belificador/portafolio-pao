@@ -1,0 +1,83 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Modal de pieza suelta – Modo claro</title><script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+<script src="./assets/site.js"></script></head><body><x-dc><helmet><link href="https://fonts.googleapis.com/css2?family=Montserrat+Alternates:wght@500;700&amp;family=Sekuya&amp;display=swap" rel="stylesheet"><style>body{margin:0}a{color:inherit;text-decoration:none}
+.dk{--bg:#0D367D;--ink:#EDE6D9;--g:rgba(85,138,231,.3);--g2:rgba(85,138,231,.55)}
+.lt{--bg:#EDE6D9;--ink:#0D367D;--g:rgba(85,138,231,.3);--g2:rgba(13,54,125,.3)}
+.mat{background-color:var(--bg);background-image:linear-gradient(var(--g2) 1px,transparent 1px),linear-gradient(90deg,var(--g2) 1px,transparent 1px),linear-gradient(var(--g) 1px,transparent 1px),linear-gradient(90deg,var(--g) 1px,transparent 1px);background-size:120px 120px,120px 120px,24px 24px,24px 24px;color:var(--ink);font:500 16px/1.5 'Montserrat Alternates',sans-serif}
+.rule{height:14px;opacity:.6;background:repeating-linear-gradient(90deg,var(--ink) 0 1px,transparent 1px 12px)}
+.sk{font-family:Sekuya,sans-serif;font-weight:400;line-height:1.1;margin:0}
+.hd{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:22px 56px}
+.hd nav{display:flex;gap:32px;font-weight:700}
+.btn{display:inline-block;font-weight:700;padding:13px 24px;border-radius:999px;border:2px solid var(--ink);background:#FFA93D;color:#0D367D}
+.btn.o{background:transparent;color:var(--ink)}
+.sw{display:flex;border:2px solid var(--ink);border-radius:999px;padding:3px;font-size:13px;font-weight:700}
+.sw span{padding:6px 12px;border-radius:999px}.sw .on{background:var(--ink);color:var(--bg)}
+.st{border:7px solid #EDE6D9;box-shadow:0 0 0 2px #0D367D,0 8px 0 rgba(13,54,125,.35);border-radius:24px;position:absolute;display:flex;align-items:center;justify-content:center;text-align:center;cursor:grab}
+.bd{position:static;padding:14px 22px;border-radius:18px;cursor:default}
+.bd:nth-child(odd){transform:rotate(-4deg)}.bd:nth-child(even){transform:rotate(3deg)}
+.bd:nth-child(3n+1){background:#FFA93D;color:#0D367D}.bd:nth-child(3n+2){background:#EDE6D9;color:#0D367D}.bd:nth-child(3n){background:#0D367D;color:#EDE6D9}
+.tag{display:inline-block;font-size:12px;font-weight:700;padding:4px 12px;border-radius:999px;background:#FFA93D;color:#0D367D}
+.tag.o{background:transparent;color:var(--ink);border:2px solid var(--ink)}
+.card{background:#EDE6D9;color:#0D367D;border:2px solid #0D367D;border-radius:20px;box-shadow:0 0 0 2px #558AE7,8px 8px 0 rgba(13,54,125,.35);padding:16px}
+.pc{border:7px solid #EDE6D9;box-shadow:0 0 0 2px #0D367D,0 8px 0 rgba(13,54,125,.35);border-radius:22px;overflow:hidden;background:#EDE6D9;color:#0D367D}
+.card .btn.o,.card .tag.o,.pc .tag.o{color:#0D367D;border-color:#0D367D}
+.sec{padding:72px 56px}
+
+.sw{cursor:pointer;background:transparent;color:var(--ink);gap:2px;padding:3px;font:inherit}
+.sw span{display:flex;padding:7px;border-radius:999px}.sw .on{background:var(--ink);color:var(--bg)}
+.alt{background:linear-gradient(rgba(85,138,231,.22),rgba(85,138,231,.22)),var(--bg)}
+.ft{padding:56px 56px 32px;background:var(--ink);color:var(--bg)}
+.inv{font-size:48px}.inv-p{max-width:460px;margin:20px 0 0}
+.hd{position:sticky;top:16px;z-index:50;margin:16px 56px 0;padding:12px 24px;background:var(--bg);border:2px solid var(--ink);border-radius:999px}
+section[id]{scroll-margin-top:110px}
+.cats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:#EDE6D9;color:#0D367D;border:2px solid #0D367D;border-radius:24px;overflow:hidden;box-shadow:0 0 0 2px #558AE7,8px 8px 0 rgba(13,54,125,.35)}
+.cat{display:block;box-sizing:border-box;min-height:210px;padding:36px 28px;transition:background .2s,color .2s}
+.cat+.cat{border-left:2px solid #0D367D}.cat p{margin:12px 0 20px}
+.cat:hover,.cat:focus-visible{background:#FFA93D;color:#0D367D}
+.cat:nth-child(even):hover,.cat:nth-child(even):focus-visible{background:#0D367D;color:#EDE6D9}
+.sw{width:44px;height:44px;padding:0;box-sizing:border-box;border-radius:50%;justify-content:center;align-items:center;gap:0}
+.sw span{display:none;padding:0}.sw span.on{display:flex;background:none;color:inherit}
+.lang{display:flex;gap:2px;border:2px solid var(--ink);border-radius:999px;padding:3px;background:transparent;color:var(--ink);font:700 13px 'Montserrat Alternates',sans-serif;cursor:pointer}
+.lang span{padding:7px 10px;border-radius:999px}.lang .on{background:var(--ink);color:var(--bg)}
+.cats{grid-template-columns:repeat(2,minmax(0,1fr))}
+.cat{min-height:150px;padding:32px 40px}
+.cat+.cat{border-left:0}
+.cat:nth-child(even){border-left:2px solid #0D367D}.cat:nth-child(n+3){border-top:2px solid #0D367D}
+
+/* === Fondo a todo el ancho, continuo en todas las secciones === */
+body{overflow-x:clip}
+body:has(.pg.dk){--bg:#0D367D;--ink:#EDE6D9;--g:rgba(85,138,231,.3);--g2:rgba(85,138,231,.55)}
+body:has(.pg.lt){--bg:#EDE6D9;--ink:#0D367D;--g:rgba(85,138,231,.3);--g2:rgba(13,54,125,.3)}
+body:has(.pg){background-color:var(--bg);background-image:linear-gradient(var(--g2) 1px,transparent 1px),linear-gradient(90deg,var(--g2) 1px,transparent 1px),linear-gradient(var(--g) 1px,transparent 1px),linear-gradient(90deg,var(--g) 1px,transparent 1px);background-size:120px 120px,120px 120px,24px 24px,24px 24px;background-position:center top}
+.pg{background:none}
+.pg>.alt{background:rgba(85,138,231,.22);box-shadow:0 0 0 100vmax rgba(85,138,231,.22);clip-path:inset(0 -100vmax)}
+.pg>.ft{box-shadow:0 0 0 100vmax var(--ink);clip-path:inset(0 -100vmax)}
+.pg>.rule{margin-inline:calc(50% - 50vw)}
+button.btn{font-family:inherit;font-size:15px;cursor:pointer}.btn.sm{padding:8px 16px;font-size:14px}
+button.tag{font-family:inherit;cursor:pointer;border:2px solid var(--ink)}
+.off{display:none!important}
+/* === Datos de contacto === */
+.cinfo{display:flex;flex-direction:column}
+.crow{display:grid;grid-template-columns:110px 1fr auto;align-items:center;gap:16px;padding:16px 0;border-top:2px solid rgba(13,54,125,.25)}
+.clab{font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;opacity:.75}
+.cval{font-weight:700;font-size:18px;overflow-wrap:anywhere}
+a.cval:hover,a.cval:focus-visible{text-decoration:underline}
+.ccta{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-top:4px;padding-top:20px;border-top:2px solid #0D367D;font-weight:700}
+[data-copy]{position:relative}
+[data-copy][data-done]{color:transparent!important}
+[data-copy][data-done]::after{content:attr(data-ok);position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#0D367D}
+</style></helmet>
+<div class="mat pg {{ theme }}" style="width:100%;max-width:1440px;margin:0 auto;position:relative"><div class="rule"></div>
+<div style="min-height:900px">
+<header class="hd"><a href="Home-Claro.dc.html" class="sk" style="font-size:28px">[LOGO]</a><nav><a href="Portafolio-Claro.dc.html">{{ t1 }}</a><a href="Sobre-Mi-Claro.dc.html">{{ t2 }}</a><a href="Home-Claro.dc.html#contacto">{{ t3 }}</a></nav><div style="display:flex;gap:16px;align-items:center"><button class="lang" onClick="{{ toggleLang }}" aria-label="Cambiar idioma / Change language"><span class="{{ esOn }}">ES</span><span class="{{ enOn }}">EN</span></button><button class="sw" onClick="{{ toggle }}" aria-label="Cambiar entre modo claro y oscuro"><span class="{{ sunOn }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg></span><span class="{{ moonOn }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg></span></button><button class="btn" data-cotizar="" aria-haspopup="dialog">{{ t4 }}</button></div></header>
+<section class="sec" style="padding-top:56px"><div style="display:grid;grid-template-columns:repeat(4,1fr);gap:24px">
+<div class="pc"><div data-picture-slot="" style="width:100%;aspect-ratio:1/1;background:#0D367D;color:#EDE6D9;border:2px solid #558AE7;box-sizing:border-box;border-radius:12px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px">{{ t5 }}</div><div style="padding:10px 14px;display:flex;justify-content:space-between;align-items:center"><a href="Pieza-Claro.dc.html" style="font-size:14px;font-weight:700;text-decoration:underline">{{ t6 }}</a><span class="tag o">{{ t7 }}</span></div></div>
+<div class="pc"><div data-picture-slot="" style="width:100%;aspect-ratio:1/1;background:#0D367D;color:#EDE6D9;border:2px solid #558AE7;box-sizing:border-box;border-radius:12px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px">{{ t8 }}</div><div style="padding:10px 14px;display:flex;justify-content:space-between;align-items:center"><a href="Pieza-Claro.dc.html" style="font-size:14px;font-weight:700;text-decoration:underline">{{ t9 }}</a><span class="tag o">{{ t7 }}</span></div></div>
+<div class="pc"><div data-picture-slot="" style="width:100%;aspect-ratio:1/1;background:#0D367D;color:#EDE6D9;border:2px solid #558AE7;box-sizing:border-box;border-radius:12px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px">{{ t10 }}</div><div style="padding:10px 14px;display:flex;justify-content:space-between;align-items:center"><a href="Pieza-Claro.dc.html" style="font-size:14px;font-weight:700;text-decoration:underline">{{ t11 }}</a><span class="tag o">{{ t7 }}</span></div></div>
+<div class="pc"><div data-picture-slot="" style="width:100%;aspect-ratio:1/1;background:#0D367D;color:#EDE6D9;border:2px solid #558AE7;box-sizing:border-box;border-radius:12px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px">{{ t12 }}</div><div style="padding:10px 14px;display:flex;justify-content:space-between;align-items:center"><a href="Pieza-Claro.dc.html" style="font-size:14px;font-weight:700;text-decoration:underline">{{ t13 }}</a><span class="tag o">{{ t7 }}</span></div></div>
+</div></section></div>
+<div style="position:absolute;inset:0;z-index:60;background:rgba(13,54,125,.82)"></div>
+<div class="card" style="z-index:61;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:1040px;box-sizing:border-box;padding:28px;display:grid;grid-template-columns:1.2fr 1fr;gap:36px;border-radius:24px"><div data-picture-slot="" style="width:100%;aspect-ratio:4/3;background:#0D367D;color:#EDE6D9;border:2px solid #558AE7;box-sizing:border-box;border-radius:12px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px">{{ t14 }}</div>
+<div style="display:flex;flex-direction:column;gap:14px"><div style="display:flex;justify-content:space-between;align-items:center"><span class="tag">{{ t15 }}</span><a class="btn o" href="#" style="padding:8px 16px">{{ t16 }}</a></div><h2 class="sk" style="font-size:34px">{{ t17 }}</h2><p style="margin:0"><b>{{ t18 }}</b> {{ t15 }}<br><b>{{ t19 }}</b> {{ t20 }}</p><p style="margin:0">{{ t21 }}</p><a href="Pieza-Claro.dc.html" style="font-weight:700;text-decoration:underline">{{ t22 }}</a><div style="display:flex;gap:12px;margin-top:auto"><a class="btn o" href="#">{{ t23 }}</a><a class="btn" href="#">{{ t24 }}</a></div></div></div>
+</div></x-dc><script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dk","lt"],"default":"lt"},"lang":{"editor":"enum","options":["es","en"],"default":"es"},"$preview":{"width":1440,"height":900}}'>class Component extends DCLogic{renderVals(){const ES={"t1": "Proyectos", "t2": "Sobre mí", "t3": "Contacto", "t4": "Cotizar", "t5": "[Pieza 1]", "t6": "[Título 1]", "t7": "[Pieza]", "t8": "[Pieza 2]", "t9": "[Título 2]", "t10": "[Pieza 3]", "t11": "[Título 3]", "t12": "[Pieza 4]", "t13": "[Título 4]", "t14": "[Vista ampliada de la pieza]", "t15": "[Categoría]", "t16": "Cerrar ✕", "t17": "[Título de la pieza]", "t18": "Categoría", "t19": "Año", "t20": "[Año]", "t21": "[Descripción corta de la pieza, técnica y contexto.]", "t22": "Ver página de la pieza →", "t23": "← Anterior", "t24": "Siguiente →"},EN={"t1": "Projects", "t2": "About me", "t3": "Contact", "t4": "Get a quote", "t5": "[Piece 1]", "t6": "[Title 1]", "t7": "[Piece]", "t8": "[Piece 2]", "t9": "[Title 2]", "t10": "[Piece 3]", "t11": "[Title 3]", "t12": "[Piece 4]", "t13": "[Title 4]", "t14": "[Enlarged view of the piece]", "t15": "[Category]", "t16": "Close ✕", "t17": "[Piece title]", "t18": "Category", "t19": "Year", "t20": "[Year]", "t21": "[Short description of the piece, technique and context.]", "t22": "View piece page →", "t23": "← Previous", "t24": "Next →"};const st=this.state||{};const t=st.theme||this.props.theme||"lt";const d=t==="dk";const en=(st.lang||this.props.lang||"es")==="en";return Object.assign({theme:t,sunOn:d?"":"on",moonOn:d?"on":"",esOn:en?"":"on",enOn:en?"on":"",toggle:()=>this.setState({theme:d?"lt":"dk"}),toggleLang:()=>this.setState({lang:en?"es":"en"})},en?EN:ES);}}</script></body></html>

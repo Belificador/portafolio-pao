@@ -1,0 +1,165 @@
+{
+  "artboards": [
+    {
+      "file": "Main.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 3480,
+      "title": "Inicio – Oscuro",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    {
+      "file": "Portafolio.dc.html",
+      "x": 1520,
+      "y": 0,
+      "w": 1440,
+      "h": 3700,
+      "title": "Portafolio – Oscuro",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    {
+      "file": "Modal-Pieza.dc.html",
+      "x": 3040,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Modal de pieza – Oscuro",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    {
+      "file": "Caso-de-Estudio.dc.html",
+      "x": 4560,
+      "y": 0,
+      "w": 1440,
+      "h": 4350,
+      "title": "Caso de estudio – Oscuro",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    {
+      "file": "Pieza.dc.html",
+      "x": 6080,
+      "y": 0,
+      "w": 1440,
+      "h": 3050,
+      "title": "Pieza individual – Oscuro",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    {
+      "file": "Sobre-Mi.dc.html",
+      "x": 7600,
+      "y": 0,
+      "w": 1440,
+      "h": 3050,
+      "title": "Sobre mí – Oscuro",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    {
+      "file": "Home-Claro.dc.html",
+      "x": 0,
+      "y": 4470,
+      "w": 1440,
+      "h": 3480,
+      "title": "Inicio – Claro",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    {
+      "file": "Portafolio-Claro.dc.html",
+      "x": 1520,
+      "y": 4470,
+      "w": 1440,
+      "h": 3700,
+      "title": "Portafolio – Claro",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    {
+      "file": "Modal-Pieza-Claro.dc.html",
+      "x": 3040,
+      "y": 4470,
+      "w": 1440,
+      "h": 900,
+      "title": "Modal de pieza – Claro",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    {
+      "file": "Caso-de-Estudio-Claro.dc.html",
+      "x": 4560,
+      "y": 4470,
+      "w": 1440,
+      "h": 4350,
+      "title": "Caso de estudio – Claro",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    {
+      "file": "Pieza-Claro.dc.html",
+      "x": 6080,
+      "y": 4470,
+      "w": 1440,
+      "h": 3050,
+      "title": "Pieza individual – Claro",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    {
+      "file": "Sobre-Mi-Claro.dc.html",
+      "x": 7600,
+      "y": 4470,
+      "w": 1440,
+      "h": 3050,
+      "title": "Sobre mí – Claro",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    {
+      "file": "Hoja-Componentes.dc.html",
+      "x": 0,
+      "y": 8940,
+      "w": 1440,
+      "h": 2600,
+      "title": "Hoja de componentes",
+      "expand": "fill"
+    }
+  ],
+  "annotations": [
+    {
+      "id": "t1",
+      "x": 0,
+      "y": -260,
+      "w": 240,
+      "maxW": 8000,
+      "text": "Modo oscuro",
+      "kind": "title1"
+    },
+    {
+      "id": "t2",
+      "x": 0,
+      "y": 4210,
+      "w": 240,
+      "maxW": 8000,
+      "text": "Modo claro",
+      "kind": "title1"
+    },
+    {
+      "id": "t3",
+      "x": 0,
+      "y": 8680,
+      "w": 240,
+      "maxW": 1440,
+      "text": "Hoja de componentes",
+      "kind": "title1"
+    }
+  ],
+  "launch": {
+    "view": "canvas"
+  }
+}
