@@ -63,17 +63,23 @@ const state = { view: "solicitudes", quotes: [], qFilter: "nueva", qSearch: "", 
 let dirty = false;
 window.addEventListener("beforeunload", (e) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
 
-sb.auth.onAuthStateChange((_ev, session) => { route(session); });
+// setTimeout: no llamar a Supabase dentro del callback de auth (evita bloqueos internos)
+sb.auth.onAuthStateChange((_ev, session) => { setTimeout(() => route(session), 0); });
 sb.auth.getSession().then(({ data }) => route(data.session));
 
-let lastUser = undefined;
+let lastKey = undefined;
 async function route(session) {
   const uid = session && session.user ? session.user.id : null;
-  if (uid === lastUser) return;
-  lastUser = uid;
+  let aal = null;
+  if (uid) aal = (await sb.auth.mfa.getAuthenticatorAssuranceLevel()).data || {};
+  const key = uid ? uid + ":" + aal.currentLevel : null;
+  if (key === lastKey) return;
+  lastKey = key;
   if (!uid) return renderLogin();
   const { data, error } = await sb.from("admins").select("user_id").eq("user_id", uid).maybeSingle();
   if (error || !data) return renderNoAccess(session.user.email);
+  // Doble verificación obligatoria: sin el código de la app la base de datos no entrega nada.
+  if (aal.currentLevel !== "aal2") return aal.nextLevel === "aal2" ? renderMfaVerify() : renderMfaEnroll();
   await loadTaxonomy();
   go(location.hash.replace("#", "") || "solicitudes");
 }
@@ -99,6 +105,75 @@ function renderLogin() {
   app.replaceChildren(h("div", { class: "wrap" }, form));
   email.focus();
 }
+// ---------------------------------------------------------------- doble verificación (2FA)
+function codeForm({ title, intro, extra, submitLabel, onCode }) {
+  const err = h("p", { class: "err" });
+  const code = h("input", { class: "in", inputmode: "numeric", autocomplete: "one-time-code", pattern: "[0-9]{6}", maxlength: 6, placeholder: "000000", required: true,
+    style: "font-size:26px;letter-spacing:.35em;text-align:center;max-width:240px" });
+  const btn = h("button", { class: "btn", type: "submit" }, submitLabel);
+  const form = h("form", { class: "card login", style: "max-width:520px", onsubmit: async (e) => {
+    e.preventDefault();
+    const v = code.value.replace(/\D/g, "");
+    if (v.length !== 6) { err.textContent = "Escribe los 6 dígitos que muestra la app."; return code.focus(); }
+    err.textContent = ""; btn.disabled = true; btn.textContent = "Verificando…";
+    const msg = await onCode(v);
+    btn.disabled = false; btn.textContent = submitLabel;
+    if (msg) { err.textContent = msg; code.value = ""; code.focus(); }
+  } },
+    h("h1", {}, title), h("p", { style: "margin:0 0 18px" }, intro), extra || null, err,
+    h("label", { class: "fld" }, "Código de 6 dígitos", code),
+    h("div", { class: "acts", style: "margin-top:8px;align-items:center" }, btn,
+      h("button", { type: "button", class: "btn o sm", onclick: () => sb.auth.signOut() }, "Cerrar sesión")));
+  app.replaceChildren(h("div", { class: "wrap" }, form));
+  code.focus();
+}
+async function afterVerify(error) {
+  if (error) return /invalid|expired|code/i.test(error.message) ? "Código incorrecto o vencido. Espera el siguiente y vuelve a intentar." : error.message;
+  const { data } = await sb.auth.getSession();
+  route(data.session);
+  return "";
+}
+async function renderMfaVerify() {
+  const { data, error } = await sb.auth.mfa.listFactors();
+  const f = !error && data && data.totp && data.totp[0];
+  if (!f) return renderMfaEnroll();
+  codeForm({
+    title: "Verificación",
+    intro: "Abre tu app de códigos (Google Authenticator, Authy…) y escribe el código de “Panel”.",
+    submitLabel: "Entrar",
+    onCode: async (code) => afterVerify((await sb.auth.mfa.challengeAndVerify({ factorId: f.id, code })).error),
+  });
+}
+async function renderMfaEnroll() {
+  app.replaceChildren(h("p", { class: "boot" }, "Preparando la doble verificación…"));
+  const lf = await sb.auth.mfa.listFactors();
+  for (const f of (lf.data && lf.data.all) || []) if (f.status !== "verified") await sb.auth.mfa.unenroll({ factorId: f.id });
+  const { data, error } = await sb.auth.mfa.enroll({ factorType: "totp", friendlyName: "Panel " + Date.now().toString(36), issuer: "Portafolio" });
+  if (error) {
+    app.replaceChildren(h("div", { class: "wrap" }, h("div", { class: "card login" }, h("h1", {}, "Error"), h("p", {}, error.message),
+      h("button", { class: "btn", onclick: () => sb.auth.signOut() }, "Cerrar sesión"))));
+    return;
+  }
+  const secret = data.totp.secret;
+  const extra = h("div", {},
+    h("ol", { style: "margin:0 0 16px;padding-left:20px;display:grid;gap:8px" },
+      h("li", {}, "Instala ", h("b", {}, "Google Authenticator"), " o ", h("b", {}, "Authy"), " en tu celular."),
+      h("li", {}, "En la app toca ", h("b", {}, "+"), " y escanea este código:",
+        h("img", { src: data.totp.qr_code, alt: "Código QR para vincular la app", width: 200, height: 200, style: "display:block;margin-top:10px;background:#fff;border:2px solid #0D367D;border-radius:12px;padding:8px" })),
+      h("li", {}, "¿No puedes escanear? Escribe esta clave en la app: ",
+        h("code", { style: "font-weight:700;word-break:break-all" }, secret), " ",
+        h("button", { type: "button", class: "btn o sm", onclick: () => navigator.clipboard.writeText(secret).then(() => toast("Clave copiada")) }, "Copiar")),
+      h("li", {}, "Escribe abajo el código de 6 dígitos que aparece.")),
+    h("p", { class: "muted", style: "margin:0 0 16px;font-size:13px" }, "Consejo: escanéalo también en un segundo dispositivo como respaldo, por si pierdes el celular."));
+  codeForm({
+    title: "Activa la doble verificación",
+    intro: "Para proteger el panel, además de la contraseña se pide un código que cambia cada 30 segundos. Solo se configura una vez.",
+    extra,
+    submitLabel: "Activar y entrar",
+    onCode: async (code) => afterVerify((await sb.auth.mfa.challengeAndVerify({ factorId: data.id, code })).error),
+  });
+}
+
 function renderNoAccess(mail) {
   app.replaceChildren(h("div", { class: "wrap" }, h("div", { class: "card login" },
     h("h1", {}, "Sin acceso"),
@@ -119,7 +194,21 @@ function shell(content) {
         tab("filtros", "Categorías y etiquetas")),
       h("a", { class: "btn o sm", href: "../Main.dc.html", target: "_blank", rel: "noopener" }, "Ver sitio"),
       h("button", { class: "btn o sm", onclick: async () => { if (dirty && !(await confirmDo("Hay cambios sin guardar. ¿Salir igual?"))) return; dirty = false; sb.auth.signOut(); } }, "Salir")),
+    installTip(),
     h("main", {}, content)));
+}
+function installTip() {
+  const standalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+  if (standalone || localStorage.getItem("panel-tip") === "1") return null;
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const mobile = /android|iphone|ipad|ipod/i.test(navigator.userAgent);
+  const how = ios ? "En el iPhone: toca Compartir (□↑) → “Agregar a pantalla de inicio”."
+    : mobile ? "En Android: menú ⋮ → “Agregar a pantalla de inicio” o “Instalar app”."
+    : "En la computadora: guárdalo como marcador (Ctrl + D) o usa el ícono de instalar en la barra de direcciones.";
+  const box = h("div", { class: "card", role: "note", style: "display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:-12px 0 28px;padding:14px 20px" },
+    h("span", {}, h("b", {}, "Entra con un toque: "), how),
+    h("button", { class: "btn o sm", onclick: () => { localStorage.setItem("panel-tip", "1"); box.remove(); } }, "Entendido"));
+  return box;
 }
 async function go(view, arg) {
   if (dirty && !(await confirmDo("Hay cambios sin guardar. ¿Salir del editor igual?"))) return;

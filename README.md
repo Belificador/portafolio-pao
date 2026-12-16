@@ -34,7 +34,13 @@ Sitio estático publicado en Vercel, con contenido administrable desde `/admin`
 
 ## Uso diario
 
-Entra a `https://<tu-sitio>/admin`:
+Entra a `https://<tu-sitio>/admin` (guárdalo como ícono en el celular: “Agregar a pantalla de inicio”).
+
+**Seguridad:** el panel exige correo + contraseña **y** un código de 6 dígitos de una app
+(Google Authenticator / Authy). La primera vez muestra un QR para vincular la app. La base de datos
+rechaza cualquier lectura o cambio sin ese código. Si pierdes el celular: en Supabase →
+Authentication → Users → tu usuario → borra el factor MFA y vuelve a vincular al entrar.
+
 - **Solicitudes**: cada cotización enviada desde el sitio, con estado, notas y respuesta por correo o WhatsApp.
 - **Proyectos**: crea/edita proyectos (caso de estudio) y piezas; textos en ES y EN, portada, galería,
   categoría, etiquetas, destacado y publicado/borrador. ↑ ↓ cambia el orden en el sitio.

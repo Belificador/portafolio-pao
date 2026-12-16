@@ -9,6 +9,8 @@ create table if not exists public.admins (
   user_id uuid primary key references auth.users (id) on delete cascade
 );
 
+-- Es admin solo si está en la tabla admins Y entró con doble verificación (código de la app, nivel aal2).
+-- Así, aunque alguien obtenga la contraseña, sin el código no puede leer ni cambiar nada.
 create or replace function public.is_admin()
 returns boolean
 language sql
@@ -16,7 +18,8 @@ stable
 security definer
 set search_path = public
 as $$
-  select exists (select 1 from public.admins where user_id = auth.uid());
+  select exists (select 1 from public.admins where user_id = auth.uid())
+     and coalesce(auth.jwt() ->> 'aal', '') = 'aal2';
 $$;
 
 -- ---------- Categorías y etiquetas (filtros del portafolio) ----------
