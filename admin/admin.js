@@ -1,0 +1,586 @@
+// Panel de administración del portafolio (Supabase: Auth + Postgres + Storage).
+import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
+
+const C = window.SITE_CONFIG || {};
+const app = document.getElementById("app");
+const BUCKET = "portafolio";
+
+// ---------------------------------------------------------------- utilidades
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    const aria = k.startsWith("aria-");
+    if (v == null || (v === false && !aria)) continue;
+    if (k === "class") el.className = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "value") el.value = v;
+    else if (k === "checked") el.checked = !!v;
+    else el.setAttribute(k, v === true && !aria ? "" : String(v));
+  }
+  for (const c of kids.flat(Infinity)) {
+    if (c == null || c === false) continue;
+    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return el;
+}
+const $ = (sel, root = document) => root.querySelector(sel);
+let toastT;
+function toast(text, bad) {
+  const t = document.getElementById("toast");
+  t.textContent = text;
+  t.className = "show" + (bad ? " bad" : "");
+  clearTimeout(toastT);
+  toastT = setTimeout(() => (t.className = bad ? "bad" : ""), bad ? 5000 : 2600);
+}
+function fail(e, what) {
+  console.error(e);
+  const m = (e && (e.message || e.error_description)) || String(e);
+  if (/duplicate key|23505/.test(m)) return toast(`${what}: ese enlace (slug) ya existe, usa otro.`, true);
+  toast(`${what}: ${m}`, true);
+}
+function slugify(s) {
+  return String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80);
+}
+function fmtDate(iso) {
+  return new Date(iso).toLocaleString("es", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+function uuid() {
+  return crypto.randomUUID ? crypto.randomUUID() : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16));
+}
+async function confirmDo(text) { return window.confirm(text); }
+
+// ---------------------------------------------------------------- arranque
+if (!C.supabaseUrl || !C.supabaseAnonKey) {
+  app.replaceChildren(h("div", { class: "wrap" }, h("div", { class: "card login" },
+    h("h1", {}, "Falta configurar"),
+    h("p", {}, "Completa supabaseUrl y supabaseAnonKey en assets/config.js para usar el panel."))));
+  throw new Error("Supabase no configurado");
+}
+const sb = createClient(C.supabaseUrl, C.supabaseAnonKey);
+
+const state = { view: "solicitudes", quotes: [], qFilter: "nueva", qSearch: "", qSel: null, projects: [], categories: [], tags: [], pFilter: { kind: "", cat: "", status: "", q: "" } };
+let dirty = false;
+window.addEventListener("beforeunload", (e) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
+
+sb.auth.onAuthStateChange((_ev, session) => { route(session); });
+sb.auth.getSession().then(({ data }) => route(data.session));
+
+let lastUser = undefined;
+async function route(session) {
+  const uid = session && session.user ? session.user.id : null;
+  if (uid === lastUser) return;
+  lastUser = uid;
+  if (!uid) return renderLogin();
+  const { data, error } = await sb.from("admins").select("user_id").eq("user_id", uid).maybeSingle();
+  if (error || !data) return renderNoAccess(session.user.email);
+  await loadTaxonomy();
+  go(location.hash.replace("#", "") || "solicitudes");
+}
+
+// ---------------------------------------------------------------- login
+function renderLogin() {
+  const err = h("p", { class: "err" });
+  const email = h("input", { class: "in", type: "email", autocomplete: "username", required: true });
+  const pass = h("input", { class: "in", type: "password", autocomplete: "current-password", required: true });
+  const btn = h("button", { class: "btn", type: "submit" }, "Entrar");
+  const form = h("form", { class: "card login", onsubmit: async (e) => {
+    e.preventDefault();
+    err.textContent = ""; btn.disabled = true; btn.textContent = "Entrando…";
+    const { error } = await sb.auth.signInWithPassword({ email: email.value.trim(), password: pass.value });
+    btn.disabled = false; btn.textContent = "Entrar";
+    if (error) err.textContent = /invalid/i.test(error.message) ? "Correo o contraseña incorrectos." : error.message;
+  } },
+    h("h1", {}, "Panel"), h("p", { class: "muted", style: "margin:0 0 20px" }, "Solicitudes y proyectos del portafolio."),
+    err,
+    h("label", { class: "fld" }, "Correo", email),
+    h("label", { class: "fld" }, "Contraseña", pass),
+    h("div", { class: "acts", style: "margin-top:8px" }, btn));
+  app.replaceChildren(h("div", { class: "wrap" }, form));
+  email.focus();
+}
+function renderNoAccess(mail) {
+  app.replaceChildren(h("div", { class: "wrap" }, h("div", { class: "card login" },
+    h("h1", {}, "Sin acceso"),
+    h("p", {}, `La cuenta ${mail} no es administradora. Agrégala en Supabase (ver README) o entra con otra cuenta.`),
+    h("button", { class: "btn", onclick: () => sb.auth.signOut() }, "Cerrar sesión"))));
+}
+
+// ---------------------------------------------------------------- estructura
+function shell(content) {
+  const nuevas = state.quotes.filter((q) => q.status === "nueva").length;
+  const tab = (id, label, extra) => h("button", { class: "tab", "aria-current": state.view === id ? "page" : null, onclick: () => go(id) }, label, extra);
+  app.replaceChildren(h("div", { class: "wrap" },
+    h("header", { class: "top" },
+      h("span", { class: "logo" }, "Panel"),
+      h("nav", { "aria-label": "Secciones" },
+        tab("solicitudes", "Solicitudes", nuevas ? h("span", { class: "badge", "aria-label": `${nuevas} nuevas` }, nuevas) : null),
+        tab("proyectos", "Proyectos"),
+        tab("filtros", "Categorías y etiquetas")),
+      h("a", { class: "btn o sm", href: "../Main.dc.html", target: "_blank", rel: "noopener" }, "Ver sitio"),
+      h("button", { class: "btn o sm", onclick: async () => { if (dirty && !(await confirmDo("Hay cambios sin guardar. ¿Salir igual?"))) return; dirty = false; sb.auth.signOut(); } }, "Salir")),
+    h("main", {}, content)));
+}
+async function go(view, arg) {
+  if (dirty && !(await confirmDo("Hay cambios sin guardar. ¿Salir del editor igual?"))) return;
+  dirty = false;
+  state.view = view === "editor" ? "proyectos" : view;
+  if (location.hash !== "#" + state.view) history.replaceState(null, "", "#" + state.view);
+  if (view === "solicitudes") return viewQuotes();
+  if (view === "proyectos") return viewProjects();
+  if (view === "editor") return viewEditor(arg);
+  if (view === "filtros") return viewTaxonomy();
+  return viewQuotes();
+}
+async function loadTaxonomy() {
+  const [c, t, q] = await Promise.all([
+    sb.from("categories").select("*").order("sort").order("name_es"),
+    sb.from("tags").select("*").order("sort").order("name_es"),
+    sb.from("quotes").select("id,status").eq("status", "nueva"),
+  ]);
+  state.categories = c.data || [];
+  state.tags = t.data || [];
+  if (!state.quotes.length && q.data) state.quotes = q.data;
+}
+
+// ---------------------------------------------------------------- solicitudes
+const STATUS = { nueva: "Nueva", revision: "En revisión", respondida: "Respondida", archivada: "Archivada" };
+async function viewQuotes() {
+  shell(h("p", { class: "boot" }, "Cargando solicitudes…"));
+  const { data, error } = await sb.from("quotes").select("*").order("created_at", { ascending: false });
+  if (error) return fail(error, "No se pudieron cargar las solicitudes");
+  state.quotes = data;
+  drawQuotes();
+}
+function drawQuotes() {
+  const s = state.qSearch.toLowerCase();
+  const list = state.quotes.filter((q) => (!state.qFilter || q.status === state.qFilter) &&
+    (!s || [q.name, q.email, q.phone, q.service, q.details].join(" ").toLowerCase().includes(s)));
+  if (!list.some((q) => q.id === state.qSel)) state.qSel = list[0] ? list[0].id : null;
+  const count = (st) => state.quotes.filter((q) => !st || q.status === st).length;
+  const chip = (st, label) => h("button", { class: state.qFilter === st ? "tag" : "tag o", "aria-pressed": state.qFilter === st, onclick: () => { state.qFilter = st; drawQuotes(); } }, `${label} (${count(st)})`);
+  const search = h("input", { class: "search", type: "search", placeholder: "Buscar nombre, correo, texto…", value: state.qSearch, oninput: (e) => { state.qSearch = e.target.value; drawQuotes(); $(".search").focus(); } });
+  const items = list.map((q) => h("button", { class: "qitem" + (q.status === "nueva" ? " unread" : ""), "aria-current": q.id === state.qSel, onclick: () => { state.qSel = q.id; drawQuotes(); } },
+    h("div", { class: "r1" }, h("span", { class: "nm" }, q.name), h("span", { class: "tag st-" + q.status }, STATUS[q.status])),
+    h("div", { class: "sub" }, [q.service, fmtDate(q.created_at)].filter(Boolean).join(" · ")),
+    h("div", { class: "sub", style: "white-space:nowrap;overflow:hidden;text-overflow:ellipsis" }, q.details)));
+  const sel = state.quotes.find((q) => q.id === state.qSel);
+  shell(h("div", {},
+    h("div", { class: "head" }, h("h1", {}, "Solicitudes"),
+      h("button", { class: "btn o sm", style: "color:var(--ink)", onclick: viewQuotes }, "↻ Actualizar")),
+    h("div", { class: "bar" }, chip("nueva", "Nuevas"), chip("revision", "En revisión"), chip("respondida", "Respondidas"), chip("archivada", "Archivadas"), chip("", "Todas"),
+      h("span", { class: "grow" }), search),
+    list.length
+      ? h("div", { class: "qlay" }, h("div", { class: "qlist" }, items), sel ? quoteDetail(sel) : h("div"))
+      : h("div", { class: "card empty" }, h("h3", { class: "sk" }, "No hay solicitudes aquí"), h("p", {}, state.quotes.length ? "Prueba con otro filtro." : "Cuando alguien pida una cotización aparecerá en esta lista."))));
+}
+function quoteDetail(q) {
+  const status = h("select", { class: "in", style: "width:auto;display:inline-block;margin:0" },
+    Object.entries(STATUS).map(([v, l]) => h("option", { value: v, selected: q.status === v ? true : null }, l)));
+  status.value = q.status;
+  status.addEventListener("change", () => saveQuote(q, { status: status.value }));
+  const notes = h("textarea", { class: "in", rows: 3, placeholder: "Notas internas (solo tú las ves)", value: q.notes || "" });
+  const phoneDigits = (q.phone || "").replace(/\D/g, "");
+  const subject = (q.lang === "en" ? "Re: your quote request" : "Re: tu solicitud de cotización") + (q.service ? ` – ${q.service}` : "");
+  const greet = q.lang === "en" ? `Hi ${q.name},\n\nThanks for your request.\n\n` : `Hola ${q.name},\n\nGracias por tu solicitud.\n\n`;
+  const rows = [["Correo", q.email], ["Teléfono / WhatsApp", q.phone || "—"], ["Servicio", q.service || "—"], ["Plazo", q.timeline || "—"], ["Presupuesto", q.budget || "—"], ["Idioma", q.lang === "en" ? "Inglés" : "Español"], ["Recibida", fmtDate(q.created_at)]];
+  return h("div", { class: "card qdet" },
+    h("div", { class: "r1", style: "display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap" },
+      h("span", { class: "tag st-" + q.status }, STATUS[q.status]),
+      h("label", { class: "fld", style: "margin:0;display:flex;gap:8px;align-items:center" }, "Estado", status)),
+    h("h2", {}, q.name),
+    h("dl", { class: "kv" }, rows.map(([k, v]) => [h("dt", {}, k), h("dd", {}, v)])),
+    h("div", { class: "fld", style: "margin:0" }, "Detalles del proyecto"),
+    h("div", { class: "details" }, q.details),
+    h("label", { class: "fld" }, "Notas", notes),
+    h("div", { class: "acts" },
+      h("button", { class: "btn o sm", onclick: () => saveQuote(q, { notes: notes.value }, "Notas guardadas") }, "Guardar notas"),
+      h("a", { class: "btn sm", href: `mailto:${encodeURIComponent(q.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(greet)}`, onclick: () => { if (q.status === "nueva" || q.status === "revision") saveQuote(q, { status: "respondida" }); } }, "Responder por correo"),
+      phoneDigits.length >= 7 ? h("a", { class: "btn o sm", href: `https://wa.me/${phoneDigits}?text=${encodeURIComponent(greet)}`, target: "_blank", rel: "noopener" }, "WhatsApp") : null,
+      h("button", { class: "btn o sm", onclick: () => navigator.clipboard.writeText(q.email).then(() => toast("Correo copiado")) }, "Copiar correo"),
+      h("button", { class: "btn danger sm", onclick: async () => {
+        if (!(await confirmDo(`¿Eliminar la solicitud de ${q.name}? No se puede deshacer.`))) return;
+        const { error } = await sb.from("quotes").delete().eq("id", q.id);
+        if (error) return fail(error, "No se pudo eliminar");
+        state.quotes = state.quotes.filter((x) => x.id !== q.id); toast("Solicitud eliminada"); drawQuotes();
+      } }, "Eliminar")));
+}
+async function saveQuote(q, patch, msg) {
+  const { error } = await sb.from("quotes").update(patch).eq("id", q.id);
+  if (error) return fail(error, "No se pudo guardar");
+  Object.assign(q, patch);
+  toast(msg || `Estado: ${STATUS[q.status]}`);
+  drawQuotes();
+}
+
+// ---------------------------------------------------------------- proyectos: lista
+async function viewProjects() {
+  shell(h("p", { class: "boot" }, "Cargando proyectos…"));
+  const { data, error } = await sb.from("projects").select("id,slug,kind,title_es,title_en,category_id,cover_url,featured,published,sort,updated_at").order("sort").order("created_at", { ascending: false });
+  if (error) return fail(error, "No se pudieron cargar los proyectos");
+  state.projects = data;
+  drawProjects();
+}
+function drawProjects() {
+  const F = state.pFilter, s = F.q.toLowerCase();
+  const catName = (id) => (state.categories.find((c) => c.id === id) || {}).name_es;
+  const list = state.projects.filter((p) => (!F.kind || p.kind === F.kind) && (!F.cat || p.category_id === F.cat) &&
+    (!F.status || (F.status === "pub" ? p.published : F.status === "draft" ? !p.published : p.featured)) &&
+    (!s || [p.title_es, p.title_en, p.slug].join(" ").toLowerCase().includes(s)));
+  const sel = (key, opts) => h("select", { class: "search", style: "min-width:0", onchange: (e) => { F[key] = e.target.value; drawProjects(); } },
+    opts.map(([v, l]) => h("option", { value: v, selected: F[key] === v ? true : null }, l)));
+  const filtered = !!(F.kind || F.cat || F.status || F.q);
+  const rows = list.map((p) => {
+    const i = state.projects.indexOf(p);
+    return h("div", { class: "prow" },
+      p.cover_url ? h("img", { class: "thumb", src: p.cover_url, alt: "" }) : h("div", { class: "thumb ph" }, "Sin portada"),
+      h("div", {},
+        h("h3", { class: "sk" }, p.title_es),
+        h("div", { class: "meta" },
+          h("span", { class: "tag o" }, p.kind === "pieza" ? "Pieza" : "Proyecto"),
+          catName(p.category_id) ? h("span", { class: "tag o" }, catName(p.category_id)) : null,
+          h("span", { class: p.published ? "tag st-respondida" : "tag st-archivada" }, p.published ? "Publicado" : "Borrador"),
+          p.featured ? h("span", { class: "tag" }, "★ Destacado") : null)),
+      h("div", { class: "ctl" },
+        h("button", { class: "btn o sm icon", title: "Subir", "aria-label": `Subir ${p.title_es}`, disabled: filtered || i === 0, onclick: () => move(i, -1) }, "↑"),
+        h("button", { class: "btn o sm icon", title: "Bajar", "aria-label": `Bajar ${p.title_es}`, disabled: filtered || i === state.projects.length - 1, onclick: () => move(i, 1) }, "↓"),
+        h("button", { class: "btn sm", onclick: () => go("editor", p.id) }, "Editar")));
+  });
+  shell(h("div", {},
+    h("div", { class: "head" }, h("h1", {}, "Proyectos y piezas"),
+      h("button", { class: "btn", onclick: () => go("editor", null) }, "+ Nuevo")),
+    h("div", { class: "bar" },
+      sel("kind", [["", "Todo tipo"], ["proyecto", "Proyectos"], ["pieza", "Piezas"]]),
+      sel("cat", [["", "Todas las categorías"], ...state.categories.map((c) => [c.id, c.name_es])]),
+      sel("status", [["", "Todos los estados"], ["pub", "Publicados"], ["draft", "Borradores"], ["feat", "Destacados"]]),
+      h("span", { class: "grow" }),
+      h("input", { class: "search", type: "search", placeholder: "Buscar…", value: F.q, oninput: (e) => { F.q = e.target.value; drawProjects(); $(".search[type=search]").focus(); } })),
+    filtered ? h("p", { class: "muted", style: "margin:-8px 0 14px" }, "Quita los filtros para cambiar el orden con ↑ ↓.") : null,
+    rows.length ? h("div", { class: "plist" }, rows)
+      : h("div", { class: "card empty" }, h("h3", { class: "sk" }, state.projects.length ? "Nada coincide" : "Aún no hay proyectos"),
+        h("p", {}, state.projects.length ? "Prueba con otros filtros." : "Crea el primero con “+ Nuevo”."))));
+}
+async function move(i, dir) {
+  const arr = state.projects, j = i + dir;
+  if (j < 0 || j >= arr.length) return;
+  [arr[i], arr[j]] = [arr[j], arr[i]];
+  arr.forEach((p, k) => (p.sort = k + 1));
+  drawProjects();
+  const res = await Promise.all(arr.map((p) => sb.from("projects").update({ sort: p.sort }).eq("id", p.id)));
+  const bad = res.find((r) => r.error);
+  if (bad) fail(bad.error, "No se pudo reordenar");
+}
+
+// ---------------------------------------------------------------- imágenes
+async function compress(file) {
+  if (!/^image\//.test(file.type)) throw new Error("El archivo no es una imagen");
+  if (file.type === "image/gif") return { blob: file, ext: "gif", type: "image/gif" }; // conserva animación
+  const bmp = await createImageBitmap(file);
+  const max = 2000, k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+  let blob = await new Promise((r) => c.toBlob(r, "image/webp", 0.86));
+  if (blob && blob.type === "image/webp") return { blob, ext: "webp", type: "image/webp" };
+  blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.88));
+  return { blob, ext: "jpg", type: "image/jpeg" };
+}
+async function upload(file, projectId) {
+  const { blob, ext, type } = await compress(file);
+  const path = `projects/${projectId}/${uuid()}.${ext}`;
+  const { error } = await sb.storage.from(BUCKET).upload(path, blob, { contentType: type, cacheControl: "31536000", upsert: false });
+  if (error) throw error;
+  return { path, url: sb.storage.from(BUCKET).getPublicUrl(path).data.publicUrl };
+}
+async function removeFiles(paths) {
+  const list = paths.filter(Boolean);
+  if (list.length) await sb.storage.from(BUCKET).remove(list);
+}
+function dropZone(label, multiple, onFiles) {
+  const input = h("input", { type: "file", accept: "image/*", multiple: multiple ? true : null, onchange: () => { onFiles([...input.files]); input.value = ""; } });
+  const z = h("label", { class: "drop", tabindex: 0, onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); } } },
+    h("b", {}, label), h("small", { class: "muted" }, "Arrastra aquí o haz clic · se optimizan al subir"), input);
+  z.addEventListener("dragover", (e) => { e.preventDefault(); z.classList.add("over"); });
+  z.addEventListener("dragleave", () => z.classList.remove("over"));
+  z.addEventListener("drop", (e) => { e.preventDefault(); z.classList.remove("over"); onFiles([...e.dataTransfer.files].filter((f) => f.type.startsWith("image/"))); });
+  return z;
+}
+
+// ---------------------------------------------------------------- proyectos: editor
+const TEXTS = [
+  ["title", "Título", true, "input"],
+  ["summary", "Resumen", true, "textarea"],
+  ["role", "Rol", false, "input"],
+  ["deliverables", "Entregables", false, "input"],
+  ["brief", "Brief", false, "textarea"],
+  ["done", "Lo que se hizo", false, "textarea"],
+  ["after", "Lo que sucedió después", false, "textarea"],
+];
+async function viewEditor(id) {
+  shell(h("p", { class: "boot" }, "Cargando…"));
+  let p, images = [], tagIds = [];
+  if (id) {
+    const [pr, im, tg] = await Promise.all([
+      sb.from("projects").select("*").eq("id", id).single(),
+      sb.from("project_images").select("*").eq("project_id", id).order("sort"),
+      sb.from("project_tags").select("tag_id").eq("project_id", id),
+    ]);
+    if (pr.error) return fail(pr.error, "No se pudo abrir");
+    p = pr.data; images = im.data || []; tagIds = (tg.data || []).map((x) => x.tag_id);
+  } else {
+    const minSort = Math.min(0, ...state.projects.map((x) => x.sort || 0));
+    p = { id: uuid(), kind: "proyecto", slug: "", category_id: state.categories[0] ? state.categories[0].id : null, published: false, featured: false, sort: minSort - 1, client: "", year: String(new Date().getFullYear()), video_url: "", cover_url: "", cover_path: "" };
+    TEXTS.forEach(([k]) => { p[k + "_es"] = ""; p[k + "_en"] = ""; });
+  }
+  const isNew = !id;
+  const uploaded = []; // rutas subidas en esta sesión (para limpiar si se cancela)
+  const removed = [];  // rutas a borrar al guardar
+  let slugTouched = !!p.slug;
+  const markDirty = () => { dirty = true; };
+
+  // --- campos de texto ES | EN
+  const fields = {};
+  const textRows = TEXTS.map(([k, label, req, kind]) => {
+    const mk = (lng) => {
+      const el = h(kind === "textarea" ? "textarea" : "input", { class: "in", value: p[`${k}_${lng}`] || "", rows: kind === "textarea" ? 3 : null, oninput: markDirty });
+      fields[`${k}_${lng}`] = el;
+      return h("label", { class: "fld" }, `${label} · ${lng.toUpperCase()}`, req ? " *" : "", el);
+    };
+    return h("div", { class: "grid2" }, mk("es"), mk("en"));
+  });
+  fields.title_es.addEventListener("input", () => { if (!slugTouched) slug.value = slugify(fields.title_es.value); });
+
+  // --- generales
+  const slug = h("input", { class: "in", value: p.slug, oninput: () => { slugTouched = true; markDirty(); } });
+  const client = h("input", { class: "in", value: p.client || "", oninput: markDirty });
+  const year = h("input", { class: "in", value: p.year || "", inputmode: "numeric", oninput: markDirty });
+  const video = h("input", { class: "in", value: p.video_url || "", placeholder: "https://youtube.com/… o vimeo.com/…", oninput: markDirty });
+  const cat = h("select", { class: "in", onchange: markDirty }, h("option", { value: "" }, "— Sin categoría —"),
+    state.categories.map((c) => h("option", { value: c.id, selected: p.category_id === c.id ? true : null }, c.name_es)));
+  cat.value = p.category_id || "";
+  const kindSeg = h("div", { class: "seg", role: "radiogroup", "aria-label": "Tipo" },
+    ["proyecto", "pieza"].map((v) => h("label", {}, h("input", { type: "radio", name: "kind", value: v, checked: p.kind === v, onchange: markDirty }), v === "proyecto" ? "Proyecto (caso de estudio)" : "Pieza")));
+  const pub = h("input", { type: "checkbox", checked: p.published, onchange: markDirty });
+  const feat = h("input", { type: "checkbox", checked: p.featured, onchange: markDirty });
+  const chosen = new Set(tagIds);
+  const chips = h("div", { class: "chips" }, state.tags.map((t) => {
+    const b = h("button", { type: "button", class: chosen.has(t.id) ? "tag" : "tag o", "aria-pressed": chosen.has(t.id), onclick: () => {
+      chosen.has(t.id) ? chosen.delete(t.id) : chosen.add(t.id);
+      b.className = chosen.has(t.id) ? "tag" : "tag o"; b.setAttribute("aria-pressed", chosen.has(t.id)); markDirty();
+    } }, t.name_es);
+    return b;
+  }));
+
+  // --- portada
+  const coverBox = h("div", { class: "cover" });
+  const drawCover = () => {
+    coverBox.replaceChildren(
+      p.cover_url ? h("img", { src: p.cover_url, alt: "Portada" }) : h("div", { class: "ph" }, "Sin portada"),
+      h("div", { style: "display:grid;gap:10px;min-width:240px" },
+        dropZone(p.cover_url ? "Reemplazar portada" : "Subir portada", false, async (files) => {
+          if (!files[0]) return;
+          toast("Subiendo portada…");
+          try {
+            const r = await upload(files[0], p.id);
+            uploaded.push(r.path);
+            if (p.cover_path) removed.push(p.cover_path);
+            p.cover_url = r.url; p.cover_path = r.path; markDirty(); drawCover(); toast("Portada lista (falta guardar)");
+          } catch (e) { fail(e, "No se pudo subir"); }
+        }),
+        p.cover_url ? h("button", { type: "button", class: "btn danger sm", onclick: () => { if (p.cover_path) removed.push(p.cover_path); p.cover_url = ""; p.cover_path = ""; markDirty(); drawCover(); } }, "Quitar portada") : null));
+  };
+  drawCover();
+
+  // --- galería
+  const galBox = h("div", { class: "gal" });
+  const drawGal = () => {
+    galBox.replaceChildren(
+      ...images.map((im, i) => h("div", { class: "gi" },
+        h("img", { src: im.url, alt: "" }),
+        h("label", { class: "fld", style: "margin:0" }, "Tamaño",
+          (() => { const s = h("select", { class: "in", onchange: (e) => { im.layout = e.target.value; markDirty(); } },
+            h("option", { value: "full" }, "Ancho completo"), h("option", { value: "half" }, "Media columna (se agrupan de a 2)")); s.value = im.layout; return s; })()),
+        h("div", { class: "row" },
+          h("input", { class: "in", style: "margin:0", placeholder: "Texto alternativo ES", value: im.alt_es || "", oninput: (e) => { im.alt_es = e.target.value; markDirty(); } })),
+        h("div", { class: "row" },
+          h("input", { class: "in", style: "margin:0", placeholder: "Alt text EN", value: im.alt_en || "", oninput: (e) => { im.alt_en = e.target.value; markDirty(); } })),
+        h("div", { class: "row" },
+          h("span", {},
+            h("button", { type: "button", class: "btn o sm icon", "aria-label": "Mover antes", disabled: i === 0, onclick: () => { [images[i - 1], images[i]] = [images[i], images[i - 1]]; markDirty(); drawGal(); } }, "←"), " ",
+            h("button", { type: "button", class: "btn o sm icon", "aria-label": "Mover después", disabled: i === images.length - 1, onclick: () => { [images[i + 1], images[i]] = [images[i], images[i + 1]]; markDirty(); drawGal(); } }, "→")),
+          h("button", { type: "button", class: "btn danger sm", onclick: () => { removed.push(im.path); images.splice(i, 1); markDirty(); drawGal(); } }, "Quitar")))),
+      dropZone("Añadir imágenes", true, async (files) => {
+        for (const [n, f] of files.entries()) {
+          toast(`Subiendo ${n + 1} de ${files.length}…`);
+          try {
+            const r = await upload(f, p.id);
+            uploaded.push(r.path);
+            images.push({ url: r.url, path: r.path, layout: "full", alt_es: "", alt_en: "" });
+            markDirty(); drawGal();
+          } catch (e) { fail(e, `No se pudo subir ${f.name}`); }
+        }
+        toast("Imágenes listas (falta guardar)");
+      }));
+  };
+  drawGal();
+
+  // --- guardar / validar
+  const err = h("p", { class: "err" });
+  async function save() {
+    err.textContent = "";
+    Object.values(fields).forEach((el) => el.classList.remove("bad"));
+    const missing = [];
+    TEXTS.forEach(([k, label, req]) => {
+      const es = fields[k + "_es"].value.trim(), en = fields[k + "_en"].value.trim();
+      if ((req || es || en) && !es) { missing.push(`${label} (ES)`); fields[k + "_es"].classList.add("bad"); }
+      if ((req || es || en) && !en) { missing.push(`${label} (EN)`); fields[k + "_en"].classList.add("bad"); }
+    });
+    const s = slugify(slug.value || fields.title_es.value);
+    if (!s) missing.push("Enlace (slug)");
+    if (missing.length) {
+      err.textContent = "Completa en ambos idiomas: " + missing.join(", ") + ".";
+      const first = $(".in.bad"); if (first) first.focus();
+      return;
+    }
+    slug.value = s;
+    const row = {
+      id: p.id, slug: s, kind: $('input[name=kind]:checked').value, category_id: cat.value || null,
+      client: client.value.trim(), year: year.value.trim(), video_url: video.value.trim(),
+      cover_url: p.cover_url || "", cover_path: p.cover_path || "",
+      published: pub.checked, featured: feat.checked, sort: p.sort || 0,
+    };
+    TEXTS.forEach(([k]) => { row[k + "_es"] = fields[k + "_es"].value.trim(); row[k + "_en"] = fields[k + "_en"].value.trim(); });
+    saveBtn.disabled = true; saveBtn.textContent = "Guardando…";
+    try {
+      const r1 = await sb.from("projects").upsert(row);
+      if (r1.error) throw r1.error;
+      // imágenes: borra las quitadas y reescribe el orden
+      const keepIds = images.filter((im) => im.id).map((im) => im.id);
+      let del = sb.from("project_images").delete().eq("project_id", p.id);
+      if (keepIds.length) del = del.not("id", "in", `(${keepIds.join(",")})`);
+      const r2 = await del; if (r2.error) throw r2.error;
+      const imgRows = images.map((im, i) => ({ id: im.id || uuid(), project_id: p.id, url: im.url, path: im.path || "", layout: im.layout, alt_es: im.alt_es || "", alt_en: im.alt_en || "", sort: i }));
+      if (imgRows.length) { const r3 = await sb.from("project_images").upsert(imgRows); if (r3.error) throw r3.error; imgRows.forEach((r, i) => (images[i].id = r.id)); }
+      // etiquetas
+      const r4 = await sb.from("project_tags").delete().eq("project_id", p.id); if (r4.error) throw r4.error;
+      if (chosen.size) { const r5 = await sb.from("project_tags").insert([...chosen].map((tag_id) => ({ project_id: p.id, tag_id }))); if (r5.error) throw r5.error; }
+      await removeFiles(removed.splice(0));
+      uploaded.length = 0;
+      dirty = false;
+      toast(row.published ? "Guardado y publicado" : "Guardado como borrador");
+      go("proyectos");
+    } catch (e) {
+      fail(e, "No se pudo guardar");
+    } finally {
+      saveBtn.disabled = false; saveBtn.textContent = "Guardar";
+    }
+  }
+  async function cancel() {
+    if (dirty && !(await confirmDo("¿Descartar los cambios?"))) return;
+    await removeFiles(uploaded.filter((x) => !removed.includes(x)));
+    dirty = false;
+    go("proyectos");
+  }
+  async function destroy() {
+    if (!(await confirmDo(`¿Eliminar “${p.title_es || "este proyecto"}” y todas sus imágenes? No se puede deshacer.`))) return;
+    const { error } = await sb.from("projects").delete().eq("id", p.id);
+    if (error) return fail(error, "No se pudo eliminar");
+    await removeFiles([p.cover_path, ...images.map((im) => im.path), ...uploaded, ...removed]);
+    dirty = false; toast("Eliminado"); go("proyectos");
+  }
+  const saveBtn = h("button", { class: "btn", onclick: save }, "Guardar");
+  const pageUrl = () => `../${$('input[name=kind]:checked') && $('input[name=kind]:checked').value === "pieza" ? "Pieza" : "Caso-de-Estudio"}.dc.html?p=${encodeURIComponent(p.slug)}`;
+
+  shell(h("div", { class: "ed" },
+    h("div", { class: "head" }, h("h1", {}, isNew ? "Nuevo" : p.title_es),
+      h("button", { class: "btn o sm", style: "color:var(--ink)", onclick: cancel }, "← Volver a la lista")),
+    h("section", { class: "card" }, h("h3", { class: "sk" }, "General"),
+      h("div", { class: "fld" }, "Tipo", h("br"), kindSeg),
+      h("div", { class: "grid4" },
+        h("label", { class: "fld" }, "Categoría", cat),
+        h("label", { class: "fld" }, "Cliente", client),
+        h("label", { class: "fld" }, "Año", year),
+        h("label", { class: "fld" }, "Enlace (slug) ", h("small", {}, "se crea del título"), slug)),
+      h("div", { class: "fld" }, "Etiquetas (filtros) ", h("small", {}, "toca para activar"), chips),
+      h("label", { class: "fld" }, "Video (opcional) ", h("small", {}, "YouTube o Vimeo; se muestra en la galería"), video),
+      h("div", { class: "acts", style: "gap:28px" },
+        h("label", { class: "chk" }, pub, "Publicado (visible en el sitio)"),
+        h("label", { class: "chk" }, feat, "★ Destacado (aparece en Inicio)"))),
+    h("section", { class: "card" }, h("h3", { class: "sk" }, "Textos"),
+      h("p", { class: "muted", style: "margin:-8px 0 16px" }, "Título y resumen son obligatorios. Los demás son opcionales, pero si llenas uno en un idioma, llénalo también en el otro."),
+      textRows),
+    h("section", { class: "card" }, h("h3", { class: "sk" }, "Portada"),
+      h("p", { class: "muted", style: "margin:-8px 0 16px" }, "Imagen de las tarjetas, la cabecera del caso y la ventana de pieza."), coverBox),
+    h("section", { class: "card" }, h("h3", { class: "sk" }, "Galería"),
+      h("p", { class: "muted", style: "margin:-8px 0 16px" }, "Imágenes del detalle, en este orden. Dos seguidas de “media columna” se muestran lado a lado."), galBox),
+    h("div", { class: "savebar" },
+      h("span", { class: "grow" }, err),
+      !isNew ? h("button", { class: "btn danger sm", onclick: destroy }, "Eliminar") : null,
+      !isNew && p.published ? h("a", { class: "btn o sm", href: pageUrl(), target: "_blank", rel: "noopener" }, "Ver en el sitio") : null,
+      h("button", { class: "btn o sm", onclick: cancel }, "Cancelar"),
+      saveBtn)));
+  err.style.color = "#FFB4A8";
+}
+
+// ---------------------------------------------------------------- categorías y etiquetas
+async function viewTaxonomy() {
+  shell(h("p", { class: "boot" }, "Cargando…"));
+  await loadTaxonomy();
+  const block = (table, title, hint, withDesc) => {
+    const list = table === "categories" ? state.categories : state.tags;
+    const row = (it, i) => {
+      const f = {
+        slug: h("input", { class: "in", value: it.slug || "" }),
+        name_es: h("input", { class: "in", value: it.name_es || "" }),
+        name_en: h("input", { class: "in", value: it.name_en || "" }),
+        desc_es: withDesc ? h("input", { class: "in", value: it.desc_es || "", maxlength: 200 }) : null,
+        desc_en: withDesc ? h("input", { class: "in", value: it.desc_en || "", maxlength: 200 }) : null,
+      };
+      f.name_es.addEventListener("input", () => { if (!it.id) f.slug.value = slugify(f.name_es.value); });
+      const save = async () => {
+        const rec = { slug: slugify(f.slug.value || f.name_es.value), name_es: f.name_es.value.trim(), name_en: f.name_en.value.trim(), sort: it.sort ?? list.length + 1 };
+        if (withDesc) { rec.desc_es = f.desc_es.value.trim(); rec.desc_en = f.desc_en.value.trim(); }
+        if (!rec.name_es || !rec.name_en || !rec.slug) return toast("Nombre en ES y EN son obligatorios", true);
+        const q = it.id ? sb.from(table).update(rec).eq("id", it.id) : sb.from(table).insert(rec);
+        const { error } = await q;
+        if (error) return fail(error, "No se pudo guardar");
+        toast("Guardado"); viewTaxonomy();
+      };
+      const del = async () => {
+        if (!(await confirmDo(`¿Eliminar “${it.name_es}”? ${table === "categories" ? "Sus proyectos quedarán sin categoría." : "Se quitará de los proyectos que la tengan."}`))) return;
+        const { error } = await sb.from(table).delete().eq("id", it.id);
+        if (error) return fail(error, "No se pudo eliminar");
+        toast("Eliminado"); viewTaxonomy();
+      };
+      const swap = async (d) => {
+        const j = i + d, a = list[i], b = list[j];
+        list.forEach((x, k) => (x.sort = k + 1));
+        [a.sort, b.sort] = [b.sort, a.sort];
+        const r = await Promise.all(list.map((x) => sb.from(table).update({ sort: x.sort }).eq("id", x.id)));
+        const bad = r.find((x) => x.error); if (bad) return fail(bad.error, "No se pudo reordenar");
+        viewTaxonomy();
+      };
+      return h("div", { class: "trow" + (withDesc ? " cat" : "") },
+        h("label", { class: "fld" }, "Slug", f.slug),
+        h("label", { class: "fld" }, "Nombre ES", f.name_es),
+        h("label", { class: "fld" }, "Nombre EN", f.name_en),
+        h("div", { class: "ctl" },
+          it.id ? h("button", { class: "btn o sm icon", "aria-label": "Subir", disabled: i === 0, onclick: () => swap(-1) }, "↑") : null,
+          it.id ? h("button", { class: "btn o sm icon", "aria-label": "Bajar", disabled: i === list.length - 1, onclick: () => swap(1) }, "↓") : null,
+          h("button", { class: "btn sm", onclick: save }, it.id ? "Guardar" : "Añadir"),
+          it.id ? h("button", { class: "btn danger sm", onclick: del }, "✕") : null),
+        withDesc ? h("label", { class: "fld desc" }, "Descripción ES (tarjeta en Inicio)", f.desc_es) : null,
+        withDesc ? h("label", { class: "fld desc" }, "Descripción EN", f.desc_en) : null);
+    };
+    return h("section", { class: "card" },
+      h("h3", { class: "sk", style: "font-size:22px" }, title),
+      h("p", { class: "muted", style: "margin:4px 0 8px" }, hint),
+      list.map(row),
+      h("div", { style: "margin-top:8px" }, h("b", {}, "Nueva"), row({}, list.length)));
+  };
+  shell(h("div", {},
+    h("div", { class: "head" }, h("h1", {}, "Categorías y etiquetas")),
+    h("div", { class: "tx" },
+      block("categories", "Categorías", "Botones grandes del filtro y tarjetas de la sección Portafolio en Inicio.", true),
+      block("tags", "Etiquetas", "Filtros pequeños (Logo, Packaging…). Un proyecto puede tener varias.", false))));
+}

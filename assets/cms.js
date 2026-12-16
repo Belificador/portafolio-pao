@@ -1,0 +1,507 @@
+/* Contenido administrable del portafolio.
+   Lee de Supabase (solo lo publicado) y pinta, dentro de los contenedores data-cms="…":
+   - destacados  (Inicio y Portafolio): carrusel de proyectos destacados
+   - categorias  (Inicio): tarjetas de categorías que enlazan al portafolio filtrado
+   - filtros + resultados (Portafolio): filtros, búsqueda y grilla; ventana de pieza
+   - detalle     (Caso de estudio / Pieza): página completa según ?p=slug
+   Todo usa las mismas clases de diseño de las páginas (.card, .pc, .tag, .btn, .cats…). */
+(function () {
+  var C = window.SITE_CONFIG || {};
+  var page = decodeURIComponent(location.pathname.split("/").pop() || "Main.dc.html");
+  var claro = /-Claro\.dc\.html$/.test(page) || page === "Home-Claro.dc.html";
+  var sfx = claro ? "-Claro" : "";
+  var URLS = {
+    portfolio: "Portafolio" + sfx + ".dc.html",
+    proyecto: "Caso-de-Estudio" + sfx + ".dc.html",
+    pieza: "Pieza" + sfx + ".dc.html"
+  };
+
+  var T = {
+    es: {
+      project: "Proyecto", piece: "Pieza", viewCase: "Ver caso →", viewPiece: "Ver pieza →",
+      all: "Todos", projects: "Proyectos", pieces: "Piezas", search: "Buscar", clear: "Limpiar filtros",
+      results: function (n) { return n + (n === 1 ? " resultado" : " resultados"); },
+      none: "Sin resultados", noneText: "Prueba con otra categoría o limpia los filtros.",
+      empty: "Pronto habrá proyectos aquí", emptyText: "Estoy preparando el portafolio. Vuelve pronto.",
+      error: "No se pudo cargar el contenido.", retry: "Reintentar",
+      notFound: "No encontré este proyecto", notFoundText: "Puede que ya no esté publicado.", back: "Ver portafolio",
+      client: "Cliente", year: "Año", role: "Rol", deliverables: "Entregables",
+      brief: "Brief", done: "Lo que se hizo", after: "Lo que sucedió después",
+      prevProject: "← Proyecto anterior", nextProject: "Siguiente proyecto →",
+      prevPiece: "← Pieza anterior", nextPiece: "Siguiente pieza →",
+      category: "Categoría", close: "Cerrar ✕", piecePage: "Ver página de la pieza →",
+      prev: "← Anterior", next: "Siguiente →", viewFilter: "Ver filtro →",
+      viewAll: "Ver Todos", viewAllText: "Todo el trabajo en un solo lugar.", video: "Ver video", filters: "Filtros"
+    },
+    en: {
+      project: "Project", piece: "Piece", viewCase: "View case →", viewPiece: "View piece →",
+      all: "All", projects: "Projects", pieces: "Pieces", search: "Search", clear: "Clear filters",
+      results: function (n) { return n + (n === 1 ? " result" : " results"); },
+      none: "No results", noneText: "Try another category or clear the filters.",
+      empty: "Projects coming soon", emptyText: "I'm putting the portfolio together. Check back soon.",
+      error: "The content couldn't be loaded.", retry: "Try again",
+      notFound: "Project not found", notFoundText: "It may no longer be published.", back: "View portfolio",
+      client: "Client", year: "Year", role: "Role", deliverables: "Deliverables",
+      brief: "Brief", done: "What was done", after: "What happened next",
+      prevProject: "← Previous project", nextProject: "Next project →",
+      prevPiece: "← Previous piece", nextPiece: "Next piece →",
+      category: "Category", close: "Close ✕", piecePage: "View piece page →",
+      prev: "← Previous", next: "Next →", viewFilter: "View filter →",
+      viewAll: "View All", viewAllText: "All the work in one place.", video: "Watch video", filters: "Filters"
+    }
+  };
+
+  var CSS = [
+    ".cms-track{display:grid;grid-auto-flow:column;grid-auto-columns:calc((100% - 72px)/4);gap:24px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-behavior:smooth;scrollbar-width:none;padding:4px 12px 16px 4px;margin:-4px -12px -16px -4px}",
+    ".cms-track::-webkit-scrollbar{display:none}",
+    ".cms-track>.card{scroll-snap-align:start}",
+    ".cms-img{display:block;width:100%;object-fit:cover;border:2px solid #558AE7;border-radius:12px;box-sizing:border-box;background:#0D367D}",
+    ".cms-ph{display:flex;align-items:center;justify-content:center;text-align:center;padding:12px;width:100%;box-sizing:border-box;background:#0D367D;color:#EDE6D9;border:2px solid #558AE7;border-radius:12px;font-weight:700;font-size:14px}",
+    ".cms-sk{background:linear-gradient(90deg,rgba(85,138,231,.25),rgba(85,138,231,.45),rgba(85,138,231,.25));background-size:200% 100%;animation:cmsk 1.2s linear infinite;border-radius:20px}",
+    "@keyframes cmsk{to{background-position:-200% 0}}",
+    ".cms-msg{text-align:center;padding:48px 24px;display:flex;flex-direction:column;align-items:center;gap:12px}",
+    ".cms-msg h3{margin:0}.cms-msg p{margin:0}",
+    "[data-cms-prev][aria-disabled=true],[data-cms-next][aria-disabled=true]{opacity:.35;pointer-events:none}",
+    ".cms-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:372px;grid-auto-flow:dense;gap:24px}",
+    ".cms-grid .pc{display:flex;flex-direction:column}",
+    ".cms-zoom{all:unset;display:block;cursor:zoom-in;flex:1;min-height:0}",
+    ".cms-zoom:focus-visible{outline:3px solid #FFA93D;outline-offset:-3px}",
+    ".cms-zoom img,.cms-zoom .cms-ph{height:100%;border-radius:12px}",
+    ".cms-ov{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;background:rgba(13,54,125,.82);font:500 16px/1.5 'Montserrat Alternates',sans-serif}",
+    ".cms-modal{width:min(1040px,100%);max-height:calc(100vh - 48px);overflow:auto;box-sizing:border-box;padding:28px;display:grid;grid-template-columns:1.2fr 1fr;gap:36px;border-radius:24px;animation:qin .35s cubic-bezier(.3,1.4,.5,1)}",
+    "@keyframes qin{from{opacity:0;transform:translateY(18px) rotate(-1deg)}}",
+    ".cms-modal .cms-img{aspect-ratio:4/3;object-fit:contain}",
+    ".cms-gal{display:grid;gap:32px}.cms-gal .row2{display:grid;grid-template-columns:1fr 1fr;gap:32px}",
+    ".cms-gal img{display:block;width:100%;height:auto;border:2px solid #558AE7;border-radius:12px;box-sizing:border-box}",
+    ".cms-video{position:relative;width:100%;aspect-ratio:16/9;border:2px solid #558AE7;border-radius:12px;overflow:hidden}.cms-video iframe{position:absolute;inset:0;width:100%;height:100%;border:0}",
+    "@media (max-width:1000px){.cms-track{grid-auto-columns:calc((100% - 24px)/2)}.cms-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.cms-modal{grid-template-columns:1fr}}"
+  ].join("\n");
+
+  // ---------------- utilidades ----------------
+  function lang() {
+    var on = document.querySelector(".hd .lang .on");
+    return on && on.textContent.trim().toUpperCase() === "EN" ? "en" : "es";
+  }
+  function t() { return T[lang()]; }
+  function f(o, field) { return (o && (o[field + "_" + lang()] || o[field + "_es"])) || ""; }
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function para(s) { return esc(s).replace(/\n/g, "<br>"); }
+  function link(p) { return URLS[p.kind] + "?p=" + encodeURIComponent(p.slug); }
+  function img(url, alt, style) {
+    return url ? '<img class="cms-img" src="' + esc(url) + '" alt="' + esc(alt) + '" loading="lazy" decoding="async" style="' + (style || "") + '">'
+      : '<div class="cms-ph" style="' + (style || "") + '">' + esc(alt) + "</div>";
+  }
+  function msg(title, text, btn) {
+    return '<div class="card cms-msg"><h3 class="sk" style="font-size:26px">' + esc(title) + "</h3><p>" + esc(text) + "</p>" + (btn || "") + "</div>";
+  }
+
+  // ---------------- datos ----------------
+  var DATA = null, loading = null;
+  function api(path) {
+    return fetch(C.supabaseUrl.replace(/\/$/, "") + "/rest/v1/" + path, {
+      headers: { apikey: C.supabaseAnonKey, Authorization: "Bearer " + C.supabaseAnonKey }
+    }).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); });
+  }
+  function load() {
+    if (loading) return loading;
+    if (!C.supabaseUrl || !C.supabaseAnonKey) {
+      loading = Promise.resolve({ categories: [], tags: [], projects: [] });
+    } else {
+      loading = Promise.all([
+        api("categories?select=*&order=sort.asc,name_es.asc"),
+        api("tags?select=*&order=sort.asc,name_es.asc"),
+        api("projects?select=*,images:project_images(*),tags:project_tags(tag_id)&published=eq.true&order=sort.asc,created_at.desc")
+      ]).then(function (r) {
+        var cats = {}; r[0].forEach(function (c) { cats[c.id] = c; });
+        r[2].forEach(function (p) {
+          p.category = cats[p.category_id] || null;
+          p.tagIds = (p.tags || []).map(function (x) { return x.tag_id; });
+          p.images = (p.images || []).sort(function (a, b) { return a.sort - b.sort; });
+        });
+        return { categories: r[0], tags: r[1], projects: r[2] };
+      });
+    }
+    loading.then(function (d) { DATA = d; }, function () { loading = null; });
+    return loading;
+  }
+
+  // ---------------- tarjetas ----------------
+  function featuredCard(p) {
+    var L = t();
+    return '<div class="card">' + img(p.cover_url, f(p, "title"), "aspect-ratio:4/3") +
+      '<p style="margin:14px 0 6px"><span class="tag">' + esc(f(p.category, "name") || (p.kind === "pieza" ? L.piece : L.project)) + "</span></p>" +
+      '<h3 class="sk" style="font-size:20px">' + esc(f(p, "title")) + "</h3>" +
+      '<a href="' + link(p) + '" style="font-weight:700;display:inline-block;margin-top:12px;text-decoration:underline">' + (p.kind === "pieza" ? L.viewPiece : L.viewCase) + "</a></div>";
+  }
+  function gridItem(p, i) {
+    var L = t(), cat = esc(f(p.category, "name"));
+    if (p.kind === "proyecto") {
+      return '<div class="card" style="grid-column:span 2;display:flex;flex-direction:column;box-sizing:border-box">' +
+        img(p.cover_url, f(p, "title"), "height:240px") +
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:14px"><div>' +
+        '<span class="tag">' + L.project.toUpperCase() + "</span>" + (cat ? ' <span class="tag o">' + cat + "</span>" : "") +
+        '<h3 class="sk" style="font-size:22px;margin-top:8px">' + esc(f(p, "title")) + "</h3></div>" +
+        '<a class="btn" href="' + link(p) + '" style="flex:none">' + L.viewCase + "</a></div></div>";
+    }
+    return '<div class="pc"><button class="cms-zoom" data-piece="' + i + '" aria-label="' + esc(f(p, "title")) + '">' + img(p.cover_url, f(p, "title"), "") + "</button>" +
+      '<div style="padding:10px 14px;display:flex;justify-content:space-between;align-items:center;gap:8px">' +
+      '<a href="' + link(p) + '" style="font-size:14px;font-weight:700;text-decoration:underline">' + esc(f(p, "title")) + "</a>" +
+      (cat ? '<span class="tag o" style="flex:none">' + cat + "</span>" : "") + "</div></div>";
+  }
+
+  // ---------------- destacados (carrusel) ----------------
+  function renderFeatured(box) {
+    var L = t(), list = DATA.projects.filter(function (p) { return p.featured; });
+    if (!list.length) list = DATA.projects.slice(0, 8);
+    var sec = box.closest("section") || document;
+    var prev = sec.querySelector("[data-cms-prev]"), next = sec.querySelector("[data-cms-next]");
+    if (!list.length) {
+      box.innerHTML = msg(L.empty, L.emptyText);
+      [prev, next].forEach(function (b) { if (b) b.setAttribute("aria-disabled", "true"); });
+      return;
+    }
+    box.innerHTML = '<div class="cms-track" tabindex="0" aria-label="' + esc(sec.querySelector("h2") ? sec.querySelector("h2").textContent : "") + '">' + list.map(featuredCard).join("") + "</div>";
+    var track = box.firstChild, few = list.length <= 4;
+    [prev, next].forEach(function (b) { if (b) b.setAttribute("aria-disabled", few ? "true" : "false"); });
+    if (few || box._wired) { box._track = track; return; }
+    box._wired = true; box._track = track;
+    function step(dir) {
+      var tr = box._track, card = tr.firstChild, w = card ? card.getBoundingClientRect().width + 24 : tr.clientWidth;
+      var end = tr.scrollLeft + tr.clientWidth >= tr.scrollWidth - 4;
+      if (dir > 0 && end) tr.scrollTo({ left: 0 });
+      else if (dir < 0 && tr.scrollLeft <= 4) tr.scrollTo({ left: tr.scrollWidth });
+      else tr.scrollBy({ left: dir * w });
+    }
+    if (prev) prev.addEventListener("click", function (e) { e.preventDefault(); step(-1); });
+    if (next) next.addEventListener("click", function (e) { e.preventDefault(); step(1); });
+    var paused = false;
+    box.addEventListener("mouseenter", function () { paused = true; });
+    box.addEventListener("mouseleave", function () { paused = false; });
+    box.addEventListener("focusin", function () { paused = true; });
+    box.addEventListener("focusout", function () { paused = false; });
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setInterval(function () { if (!paused && !document.hidden) step(1); }, 5000);
+    }
+  }
+
+  // ---------------- categorías (Inicio) ----------------
+  function renderCategories(box) {
+    var L = t();
+    var cells = DATA.categories.map(function (c) {
+      return '<a href="' + URLS.portfolio + "?cat=" + encodeURIComponent(c.slug) + '#explorar" class="cat"><h3 class="sk" style="font-size:24px">' +
+        esc(f(c, "name")) + "</h3><p>" + esc(f(c, "desc")) + "</p><b>" + L.viewFilter + "</b></a>";
+    });
+    cells.push('<a href="' + URLS.portfolio + '#explorar" class="cat"><h3 class="sk" style="font-size:24px">' + L.viewAll + "</h3><p>" + L.viewAllText + "</p><b>" + L.viewFilter + "</b></a>");
+    box.innerHTML = cells.join("");
+  }
+
+  // ---------------- portafolio: filtros + resultados ----------------
+  var S = null; // estado de filtros
+  function initState() {
+    var q = new URLSearchParams(location.search);
+    S = { cat: q.get("cat") || "", kind: { proyectos: "proyecto", piezas: "pieza" }[q.get("tipo")] || "", tag: q.get("tag") || "", q: q.get("q") || "" };
+  }
+  function syncUrl() {
+    var u = new URLSearchParams();
+    if (S.cat) u.set("cat", S.cat);
+    if (S.kind) u.set("tipo", S.kind === "proyecto" ? "proyectos" : "piezas");
+    if (S.tag) u.set("tag", S.tag);
+    if (S.q) u.set("q", S.q);
+    var s = u.toString();
+    try { history.replaceState(null, "", location.pathname + (s ? "?" + s : "") + location.hash); } catch (_) {}
+  }
+  function matches(p) {
+    if (S.cat && (!p.category || p.category.slug !== S.cat)) return false;
+    if (S.kind && p.kind !== S.kind) return false;
+    if (S.tag) {
+      var tag = DATA.tags.filter(function (x) { return x.slug === S.tag; })[0];
+      if (!tag || p.tagIds.indexOf(tag.id) < 0) return false;
+    }
+    if (S.q) {
+      var tagNames = DATA.tags.filter(function (x) { return p.tagIds.indexOf(x.id) >= 0; })
+        .map(function (x) { return x.name_es + " " + x.name_en; }).join(" ");
+      var hay = [p.title_es, p.title_en, p.summary_es, p.summary_en, p.client, p.year,
+        p.category ? p.category.name_es + " " + p.category.name_en : "", tagNames].join(" ").toLowerCase();
+      if (hay.indexOf(S.q.toLowerCase().trim()) < 0) return false;
+    }
+    return true;
+  }
+  function renderFilters(box) {
+    var L = t();
+    var btn = function (key, val, label) {
+      var on = S[key] === val;
+      return '<button class="' + (on ? "btn" : "btn o") + '" aria-pressed="' + on + '" data-f="' + key + '" data-v="' + esc(val) + '">' + esc(label) + "</button>";
+    };
+    box.innerHTML =
+      '<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap" role="group" aria-label="' + L.filters + '">' +
+      btn("cat", "", L.all) + DATA.categories.map(function (c) { return btn("cat", c.slug, f(c, "name")); }).join("") +
+      '<span style="width:2px;height:32px;background:var(--ink);margin:0 6px"></span>' +
+      btn("kind", "proyecto", L.projects) + btn("kind", "pieza", L.pieces) +
+      '<label style="margin-left:auto;font-weight:700;display:flex;gap:10px;align-items:center">' + L.search +
+      '<input type="search" data-fq style="padding:12px 18px;border-radius:999px;border:2px solid var(--ink);background:transparent;color:var(--ink);font-family:inherit;font-size:15px;width:220px"></label></div>' +
+      '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:18px">' +
+      DATA.tags.map(function (g) {
+        var on = S.tag === g.slug;
+        return '<button class="' + (on ? "tag" : "tag o") + '" aria-pressed="' + on + '" data-f="tag" data-v="' + esc(g.slug) + '">' + esc(f(g, "name")) + "</button>";
+      }).join("") +
+      '<button data-fclear style="background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer;text-decoration:underline;font-weight:700;margin-left:12px">' + L.clear + "</button>" +
+      '<b style="margin-left:auto" aria-live="polite" data-fcount></b></div>';
+    var input = box.querySelector("[data-fq]");
+    input.value = S.q;
+    if (!box._wired) {
+      box._wired = true;
+      box.addEventListener("click", function (e) {
+        var b = e.target.closest("[data-f]");
+        if (b) {
+          var k = b.getAttribute("data-f"), v = b.getAttribute("data-v");
+          S[k] = (S[k] === v && k !== "cat") || (k === "cat" && S.cat === v && v) ? "" : v;
+          refresh();
+          return;
+        }
+        if (e.target.closest("[data-fclear]")) {
+          S = { cat: "", kind: "", tag: "", q: "" };
+          box.querySelector("[data-fq]").value = "";
+          refresh();
+        }
+      });
+      box.addEventListener("input", function (e) {
+        if (!e.target.matches("[data-fq]")) return;
+        S.q = e.target.value;
+        refresh();
+      });
+    }
+  }
+  function updateFilterButtons() {
+    var box = document.querySelector('[data-cms="filtros"]');
+    if (!box) return;
+    box.querySelectorAll("[data-f]").forEach(function (b) {
+      var on = S[b.getAttribute("data-f")] === b.getAttribute("data-v");
+      var isTag = b.getAttribute("data-f") === "tag";
+      b.className = on ? (isTag ? "tag" : "btn") : (isTag ? "tag o" : "btn o");
+      b.setAttribute("aria-pressed", on);
+    });
+  }
+  var shown = [];
+  function renderResults(box) {
+    var L = t();
+    if (!DATA.projects.length) { box.innerHTML = msg(L.empty, L.emptyText); setCount(0); return; }
+    shown = DATA.projects.filter(matches);
+    setCount(shown.length);
+    box.innerHTML = shown.length
+      ? '<div class="cms-grid">' + shown.map(gridItem).join("") + "</div>"
+      : msg(L.none, L.noneText, '<button class="btn" data-fclear2>' + L.clear + "</button>");
+    if (!box._wired) {
+      box._wired = true;
+      box.addEventListener("click", function (e) {
+        var z = e.target.closest("[data-piece]");
+        if (z) { e.preventDefault(); openPiece(+z.getAttribute("data-piece")); return; }
+        if (e.target.closest("[data-fclear2]")) {
+          S = { cat: "", kind: "", tag: "", q: "" };
+          var inp = document.querySelector("[data-fq]"); if (inp) inp.value = "";
+          refresh();
+        }
+      });
+    }
+  }
+  function setCount(n) {
+    var c = document.querySelector("[data-fcount]");
+    if (c) c.textContent = t().results(n);
+  }
+  function refresh() {
+    syncUrl();
+    updateFilterButtons();
+    var r = document.querySelector('[data-cms="resultados"]');
+    if (r) renderResults(r);
+  }
+
+  // ---------------- ventana de pieza ----------------
+  var ov = null, lastFocus = null;
+  function openPiece(i) {
+    var p = shown[i]; if (!p) return;
+    var pieces = shown.map(function (x, k) { return [x, k]; }).filter(function (x) { return x[0].kind === "pieza"; });
+    var pos = pieces.findIndex(function (x) { return x[1] === i; });
+    var L = t(), cat = f(p.category, "name");
+    if (!ov) lastFocus = document.activeElement;
+    closePiece(true);
+    ov = document.createElement("div");
+    ov.className = "cms-ov";
+    ov.innerHTML = '<div class="card cms-modal" role="dialog" aria-modal="true" aria-labelledby="cms-pt">' +
+      img(p.cover_url, f(p, "title"), "") +
+      '<div style="display:flex;flex-direction:column;gap:14px"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px">' +
+      (cat ? '<span class="tag">' + esc(cat) + "</span>" : "<span></span>") +
+      '<button class="btn o" data-x style="padding:8px 16px">' + L.close + "</button></div>" +
+      '<h2 class="sk" id="cms-pt" style="font-size:34px">' + esc(f(p, "title")) + "</h2>" +
+      '<p style="margin:0">' + (cat ? "<b>" + L.category + "</b> " + esc(cat) + "<br>" : "") + (p.year ? "<b>" + L.year + "</b> " + esc(p.year) : "") + "</p>" +
+      '<p style="margin:0">' + para(f(p, "summary")) + "</p>" +
+      '<a href="' + link(p) + '" style="font-weight:700;text-decoration:underline">' + L.piecePage + "</a>" +
+      '<div style="display:flex;gap:12px;margin-top:auto">' +
+      '<button class="btn o" data-nav="-1"' + (pieces.length < 2 ? " disabled" : "") + ">" + L.prev + "</button>" +
+      '<button class="btn" data-nav="1"' + (pieces.length < 2 ? " disabled" : "") + ">" + L.next + "</button></div></div></div>";
+    ov.addEventListener("click", function (e) {
+      if (e.target === ov || e.target.closest("[data-x]")) { closePiece(); return; }
+      var n = e.target.closest("[data-nav]");
+      if (n && pieces.length > 1) {
+        var k = (pos + +n.getAttribute("data-nav") + pieces.length) % pieces.length;
+        openPiece(pieces[k][1]);
+      }
+    });
+    document.body.appendChild(ov);
+    document.body.style.overflow = "hidden";
+    ov.querySelector("[data-x]").focus();
+  }
+  function closePiece(keep) {
+    if (!ov) return;
+    ov.remove(); ov = null;
+    if (keep) return;
+    document.body.style.overflow = "";
+    if (lastFocus && lastFocus.focus) lastFocus.focus();
+  }
+  document.addEventListener("keydown", function (e) {
+    if (!ov) return;
+    if (e.key === "Escape") closePiece();
+    else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+      var b = ov.querySelector('[data-nav="' + (e.key === "ArrowRight" ? 1 : -1) + '"]');
+      if (b) b.click();
+    }
+  });
+
+  // ---------------- detalle (Caso de estudio / Pieza) ----------------
+  function videoEmbed(url) {
+    var m = url.match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{6,})/);
+    if (m) return "https://www.youtube-nocookie.com/embed/" + m[1];
+    m = url.match(/vimeo\.com\/(?:video\/)?(\d+)/);
+    if (m) return "https://player.vimeo.com/video/" + m[1];
+    return "";
+  }
+  function gallery(p) {
+    var out = [], half = [];
+    var flush = function () {
+      if (!half.length) return;
+      out.push(half.length === 1 ? half[0] : '<div class="row2">' + half.join("") + "</div>");
+      half = [];
+    };
+    p.images.forEach(function (im) {
+      var tag = '<img src="' + esc(im.url) + '" alt="' + esc(f(im, "alt") || f(p, "title")) + '" loading="lazy" decoding="async">';
+      if (im.layout === "half") { half.push(tag); if (half.length === 2) flush(); }
+      else { flush(); out.push(tag); }
+    });
+    flush();
+    if (p.video_url) {
+      var src = videoEmbed(p.video_url);
+      out.push(src ? '<div class="cms-video"><iframe src="' + esc(src) + '" title="' + esc(f(p, "title")) + '" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen loading="lazy"></iframe></div>'
+        : '<a class="btn" href="' + esc(p.video_url) + '" target="_blank" rel="noopener">' + t().video + "</a>");
+    }
+    return out.length ? '<section class="sec cms-gal">' + out.join("") + "</section>" : "";
+  }
+  function renderDetail(box) {
+    var L = t();
+    var kind = /^Pieza/.test(page) ? "pieza" : "proyecto";
+    var slug = new URLSearchParams(location.search).get("p") || "";
+    var list = DATA.projects.filter(function (x) { return x.kind === kind; });
+    var p = list.filter(function (x) { return x.slug === slug; })[0];
+    if (!p && !slug && list.length) p = list[0];
+    if (!p) {
+      box.innerHTML = '<section class="sec">' + msg(L.notFound, L.notFoundText, '<a class="btn" href="' + URLS.portfolio + '">' + L.back + "</a>") + "</section>";
+      return;
+    }
+    document.title = f(p, "title") + " – Portafolio";
+    var tags = DATA.tags.filter(function (g) { return p.tagIds.indexOf(g.id) >= 0; });
+    var cat = f(p.category, "name");
+    var head = '<div style="display:flex;gap:10px;margin-bottom:20px;flex-wrap:wrap">' +
+      '<span class="tag">' + esc(cat || (kind === "pieza" ? L.piece : L.project)) + "</span>" +
+      tags.map(function (g) { return '<span class="tag o">' + esc(f(g, "name")) + "</span>"; }).join("") + "</div>" +
+      '<h1 class="sk" style="font-size:72px">' + esc(f(p, "title")) + "</h1>" +
+      (f(p, "summary") ? '<p style="font-size:20px;max-width:760px;margin:20px 0 36px">' + para(f(p, "summary")) + "</p>" : '<div style="height:36px"></div>');
+    var meta = [[L.client, p.client], [L.year, p.year], [L.role, f(p, "role")], [L.deliverables, f(p, "deliverables")]]
+      .filter(function (r) { return r[1]; })
+      .map(function (r) { return '<div><small style="font-weight:700;letter-spacing:2px;text-transform:uppercase">' + esc(r[0]) + '</small><div class="sk" style="font-size:20px;margin-top:4px">' + esc(r[1]) + "</div></div>"; }).join("");
+    var story = [[L.brief, f(p, "brief")], [L.done, f(p, "done")], [L.after, f(p, "after")]]
+      .filter(function (r) { return r[1]; })
+      .map(function (r) { return '<div><small style="font-weight:700;letter-spacing:2px;text-transform:uppercase">' + esc(r[0]) + '</small><p style="margin:4px 0 0">' + para(r[1]) + "</p></div>"; }).join("");
+    var info = (meta || story) ? '<div class="card" style="padding:40px;display:grid;grid-template-columns:' + (meta && story ? "1fr 2fr" : "1fr") + ';gap:48px;border-radius:12px;border-style:dashed;border-width:3px">' +
+      (meta ? '<div style="display:grid;gap:20px;align-content:start">' + meta + "</div>" : "") +
+      (story ? '<div style="display:grid;gap:20px;align-content:start">' + story + "</div>" : "") + "</div>" : "";
+    var i = list.indexOf(p), prev = list[(i - 1 + list.length) % list.length], next = list[(i + 1) % list.length];
+    var nav = list.length > 1 ? '<section class="sec alt" style="display:grid;grid-template-columns:1fr 1fr;gap:32px">' +
+      '<a href="' + link(prev) + '" class="card" style="padding:28px"><b>' + (kind === "pieza" ? L.prevPiece : L.prevProject) + '</b><h3 class="sk" style="font-size:26px;margin-top:10px">' + esc(f(prev, "title")) + "</h3></a>" +
+      '<a href="' + link(next) + '" class="card" style="padding:28px;text-align:right"><b>' + (kind === "pieza" ? L.nextPiece : L.nextProject) + '</b><h3 class="sk" style="font-size:26px;margin-top:10px">' + esc(f(next, "title")) + "</h3></a></section>" : "";
+    if (kind === "proyecto") {
+      box.innerHTML = '<section class="sec" style="padding-bottom:32px">' + head + (p.cover_url ? img(p.cover_url, f(p, "title"), "max-height:520px") : "") + "</section>" +
+        (info ? '<section class="sec alt">' + info + "</section>" : "") + gallery(p) + nav;
+    } else {
+      box.innerHTML = '<section class="sec" style="padding-bottom:32px">' + head + "</section>" +
+        (p.cover_url ? '<section class="sec alt"><img src="' + esc(p.cover_url) + '" alt="' + esc(f(p, "title")) + '" style="display:block;max-width:100%;max-height:80vh;margin:0 auto;border:2px solid #558AE7;border-radius:12px"></section>' : "") +
+        (info ? '<section class="sec">' + info + "</section>" : "") + gallery(p) + nav;
+    }
+  }
+
+  // ---------------- arranque ----------------
+  function skeleton() {
+    document.querySelectorAll("[data-cms]").forEach(function (b) {
+      var k = b.getAttribute("data-cms");
+      if (b.childElementCount) return;
+      if (k === "destacados") b.innerHTML = '<div class="cms-sk" style="height:360px"></div>';
+      else if (k === "resultados") b.innerHTML = '<div class="cms-sk" style="height:372px"></div>';
+      else if (k === "detalle") b.innerHTML = '<section class="sec"><div class="cms-sk" style="height:520px"></div></section>';
+    });
+  }
+  function renderAll() {
+    document.querySelectorAll("[data-cms]").forEach(function (b) {
+      var k = b.getAttribute("data-cms");
+      if (k === "destacados") renderFeatured(b);
+      else if (k === "categorias") renderCategories(b);
+      else if (k === "filtros") renderFilters(b);
+      else if (k === "resultados") renderResults(b);
+      else if (k === "detalle") renderDetail(b);
+    });
+  }
+  function failAll() {
+    var L = t();
+    document.querySelectorAll("[data-cms]").forEach(function (b) {
+      if (b.getAttribute("data-cms") === "filtros" || b.getAttribute("data-cms") === "categorias") { b.innerHTML = ""; return; }
+      b.innerHTML = msg(L.error, "", '<button class="btn" data-cms-retry>' + L.retry + "</button>");
+    });
+  }
+  document.addEventListener("click", function (e) {
+    if (e.target.closest && e.target.closest("[data-cms-retry]")) { skeletonReset(); start(); }
+  });
+  function skeletonReset() {
+    document.querySelectorAll("[data-cms]").forEach(function (b) { b.innerHTML = ""; });
+    skeleton();
+  }
+  var langWatch = null, didHash = false;
+  function start() {
+    load().then(function () {
+      if (!S) initState();
+      renderAll();
+      if (!didHash && location.hash) {
+        didHash = true;
+        var el = document.getElementById(location.hash.slice(1));
+        if (el) setTimeout(function () { el.scrollIntoView(); }, 30);
+      }
+      var lg = document.querySelector(".hd .lang");
+      if (lg && !langWatch) {
+        langWatch = new MutationObserver(function () { closePiece(); renderAll(); });
+        langWatch.observe(lg, { subtree: true, attributes: true, attributeFilter: ["class"] });
+      }
+    }, failAll);
+  }
+  function boot() {
+    if (!document.querySelector("[data-cms]")) {
+      if ((boot.n = (boot.n || 0) + 1) < 200) return setTimeout(boot, 50);
+      return;
+    }
+    var s = document.createElement("style");
+    s.textContent = CSS;
+    document.head.appendChild(s);
+    skeleton();
+    start();
+  }
+  load(); // empieza a pedir datos mientras la página se monta
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+  else boot();
+})();

@@ -16,8 +16,12 @@
       services: ["Branding", "Diseño Gráfico", "Diseño Multimedia", "Otro"],
       when: "Plazo", whens: ["Lo antes posible", "2 – 4 semanas", "1 – 2 meses", "Flexible"],
       budget: "Presupuesto estimado", optional: "Opcional", details: "Detalles del proyecto",
-      send: "Enviar por correo", hi: "Hola, me gustaría solicitar una cotización.",
-      subject: "Solicitud de cotización", need: "Escribe tu nombre y los detalles del proyecto para continuar."
+      phoneF: "Teléfono / WhatsApp", send: "Enviar solicitud", sending: "Enviando…",
+      hi: "Hola, me gustaría solicitar una cotización.",
+      need: "Escribe tu nombre, un correo válido y los detalles del proyecto.",
+      okTitle: "¡Solicitud enviada!", okText: "Gracias, {n}. Recibí tu solicitud y te responderé pronto a {e}.",
+      okMore: "¿Prefieres hablar ya? Escríbeme por WhatsApp.", done: "Listo",
+      fail: "No se pudo enviar en este momento. Escríbeme directo a " + MAIL + " o por WhatsApp."
     },
     en: {
       close: "Close", kicker: "Quote", title: "Get a quote",
@@ -26,8 +30,12 @@
       services: ["Branding", "Graphic Design", "Multimedia Design", "Other"],
       when: "Timeline", whens: ["As soon as possible", "2 – 4 weeks", "1 – 2 months", "Flexible"],
       budget: "Estimated budget", optional: "Optional", details: "Project details",
-      send: "Send by email", hi: "Hi, I'd like to request a quote.",
-      subject: "Quote request", need: "Add your name and the project details to continue."
+      phoneF: "Phone / WhatsApp", send: "Send request", sending: "Sending…",
+      hi: "Hi, I'd like to request a quote.",
+      need: "Add your name, a valid email and the project details.",
+      okTitle: "Request sent!", okText: "Thanks, {n}. I got your request and will reply soon to {e}.",
+      okMore: "Want to talk now? Message me on WhatsApp.", done: "Done",
+      fail: "It couldn't be sent right now. Write to me at " + MAIL + " or on WhatsApp."
     }
   };
 
@@ -47,6 +55,9 @@
     ".f2{display:grid;grid-template-columns:1fr 1fr;gap:12px}",
     ".qerr{margin:0 0 14px;font-weight:700;font-size:14px;color:#B3261E}",
     ".qerr:empty{display:none}",
+    ".qhp{position:absolute!important;left:-9999px!important;width:1px;height:1px;opacity:0}",
+    ".qok{text-align:center;padding:24px 8px}.qok h3{font-size:30px;margin:0 0 12px}.qok p{margin:0 0 18px}",
+    ".qbusy{opacity:.6;pointer-events:none}",
     "@media (max-width:820px){.qgrid{grid-template-columns:1fr;gap:28px}.qbox{padding:32px 22px}.f2{grid-template-columns:1fr}}"
   ].join("\n");
 
@@ -88,7 +99,9 @@
       '<label class="fl">' + L.email + '<input class="fi" name="qe" type="email" autocomplete="email"></label></div>' +
       '<div class="f2"><label class="fl">' + L.service + '<select class="fi" name="qs">' + opts(L.services) + '</select></label>' +
       '<label class="fl">' + L.when + '<select class="fi" name="qp">' + opts(L.whens) + '</select></label></div>' +
-      '<label class="fl">' + L.budget + '<input class="fi" name="qb" placeholder="' + L.optional + '"></label>' +
+      '<div class="f2"><label class="fl">' + L.phoneF + '<input class="fi" name="qt" type="tel" autocomplete="tel" placeholder="' + L.optional + '"></label>' +
+      '<label class="fl">' + L.budget + '<input class="fi" name="qb" placeholder="' + L.optional + '"></label></div>' +
+      '<label class="qhp" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label>' +
       '<label class="fl" style="margin-bottom:20px">' + L.details + '<textarea class="fi" name="qd" rows="3"></textarea></label>' +
       '<p class="qerr" role="alert"></p>' +
       '<div style="display:flex;gap:12px;flex-wrap:wrap">' +
@@ -97,32 +110,51 @@
       '</div></form></div></div>';
 
     var form = el.querySelector("form");
+    var opened = Date.now();
     function val(n) { return (form.elements[n].value || "").trim(); }
     function message() {
       return [L.hi, "",
         L.name + ": " + val("qn"),
         L.email + ": " + val("qe"),
+        L.phoneF + ": " + (val("qt") || "—"),
         L.service + ": " + val("qs"),
         L.when + ": " + val("qp"),
         L.budget + ": " + (val("qb") || "—"),
         "", L.details + ":", val("qd")].join("\n");
     }
-    function ready() {
-      var ok = val("qn") && val("qd");
-      el.querySelector(".qerr").textContent = ok ? "" : L.need;
-      if (!ok) form.elements[val("qn") ? "qd" : "qn"].focus();
-      return ok;
+    function err(t) { el.querySelector(".qerr").textContent = t || ""; }
+    function ready(needEmail) {
+      var miss = !val("qn") ? "qn" : (needEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val("qe"))) ? "qe" : !val("qd") ? "qd" : "";
+      err(miss ? L.need : "");
+      if (miss) form.elements[miss].focus();
+      return !miss;
     }
+    function waLink() { return "https://wa.me/" + WA + "?text=" + encodeURIComponent(message()); }
     form.addEventListener("submit", function (e) {
       e.preventDefault();
-      if (!ready()) return;
-      window.location.href = "mailto:" + MAIL +
-        "?subject=" + encodeURIComponent(L.subject + " – " + val("qs")) +
-        "&body=" + encodeURIComponent(message());
+      if (!ready(true)) return;
+      var btn = form.querySelector("[data-qmail]");
+      btn.textContent = L.sending; form.classList.add("qbusy");
+      fetch("/api/cotizar", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: val("qn"), email: val("qe"), phone: val("qt"), service: val("qs"), timeline: val("qp"),
+          budget: val("qb"), details: val("qd"), lang: lang(), website: val("website"), elapsed: Date.now() - opened })
+      }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok || !j.ok) throw new Error("x"); }); })
+        .then(function () {
+          var n = val("qn"), m = val("qe"), wa = waLink();
+          form.classList.remove("qbusy");
+          form.innerHTML = '<div class="qok" role="status"><h3 class="sk">' + L.okTitle + '</h3><p></p><p style="font-size:14px">' + L.okMore + '</p>' +
+            '<div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap"><button type="button" class="btn" data-qclose>' + L.done + '</button>' +
+            '<a class="btn o" target="_blank" rel="noopener">WhatsApp</a></div></div>';
+          form.querySelector(".qok p").textContent = L.okText.replace("{n}", n).replace("{e}", m);
+          form.querySelector(".qok a").href = wa;
+          form.querySelector("[data-qclose]").focus();
+        })
+        .catch(function () { form.classList.remove("qbusy"); btn.textContent = L.send; err(L.fail); });
     });
     el.querySelector("[data-qwa]").addEventListener("click", function () {
-      if (!ready()) return;
-      window.open("https://wa.me/" + WA + "?text=" + encodeURIComponent(message()), "_blank", "noopener");
+      if (!ready(false)) return;
+      window.open(waLink(), "_blank", "noopener");
     });
     el.addEventListener("click", function (e) {
       if (e.target === el || e.target.closest("[data-qclose]")) close();
