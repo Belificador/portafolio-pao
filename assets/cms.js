@@ -439,6 +439,83 @@
     }
   }
 
+  // ---------------- stickers (Inicio) ----------------
+  // Las 4 posiciones existen en la plantilla ([data-stk]); aquí se les pone el sticker elegido en el admin.
+  // Se usan atributos data-* + CSS (el runtime no los toca al re-pintar). Sin stickers visibles → quedan los de ejemplo.
+  var STK = null, stkWatch = null;
+  var STK_CSS = [
+    "[data-stk-set]>span:not(.stk-t){display:none!important}",
+    "[data-stk-off]{display:none!important}",
+    "[data-stk-size=s]{width:130px!important;height:130px!important}",
+    "[data-stk-size=m]{width:175px!important;height:175px!important}",
+    "[data-stk-size=l]{width:225px!important;height:225px!important}",
+    "[data-stk-kind=imagen]{background:transparent!important;border:0!important;box-shadow:none!important;border-radius:0!important}",
+    "[data-stk-kind=imagen] .stk-i{width:100%;height:100%;object-fit:contain;pointer-events:none;-webkit-user-drag:none;user-select:none;filter:drop-shadow(0 6px 0 rgba(13,54,125,.35))}",
+    "[data-stk-kind=texto][data-stk-color=naranja]{background:#FFA93D!important;color:#0D367D!important}",
+    "[data-stk-kind=texto][data-stk-color=crema]{background:#EDE6D9!important;color:#0D367D!important}",
+    "[data-stk-kind=texto][data-stk-color=azul]{background:#0D367D!important;color:#EDE6D9!important}",
+    "[data-stk-kind=texto][data-stk-shape=circulo]{border-radius:50%!important}",
+    "[data-stk-kind=texto][data-stk-shape=redondeado]{border-radius:24px!important}",
+    ".stk-t{padding:10px;line-height:1.05;overflow-wrap:anywhere;pointer-events:none}",
+    "[data-stk-size=s] .stk-t{font-size:17px}[data-stk-size=m] .stk-t{font-size:21px}[data-stk-size=l] .stk-t{font-size:26px}"
+  ].join("\n");
+  function applyStickers() {
+    var els = document.querySelectorAll("[data-stk]");
+    if (!STK || !STK.length || !els.length) return;
+    var L = lang();
+    els.forEach(function (el, i) {
+      var s = STK[i];
+      if (!s) { el.setAttribute("data-stk-off", ""); return; }
+      el.removeAttribute("data-stk-off");
+      el.setAttribute("data-stk-set", s.id);
+      el.setAttribute("data-stk-kind", s.kind);
+      el.setAttribute("data-stk-size", s.size || "m");
+      el.setAttribute("data-stk-color", s.color || "naranja");
+      el.setAttribute("data-stk-shape", s.shape || "redondeado");
+      var mine = el.querySelector(".stk-i,.stk-t");
+      if (s.kind === "imagen") {
+        if (!mine || mine.className !== "stk-i") {
+          if (mine) mine.remove();
+          mine = document.createElement("img"); mine.className = "stk-i"; mine.alt = ""; mine.draggable = false; mine.decoding = "async";
+          el.appendChild(mine);
+        }
+        if (mine.getAttribute("src") !== s.image_url) mine.src = s.image_url;
+      } else {
+        if (!mine || mine.className !== "sk stk-t") {
+          if (mine) mine.remove();
+          mine = document.createElement("span"); mine.className = "sk stk-t"; el.appendChild(mine);
+        }
+        mine.textContent = s["text_" + L] || s.text_es || "";
+      }
+    });
+    // el runtime puede volver a montar los stickers: re-aplicar si cambian
+    var host = els[0].parentNode;
+    if (!stkWatch && host) {
+      stkWatch = new MutationObserver(function () {
+        var e = document.querySelectorAll("[data-stk]");
+        for (var k = 0; k < e.length; k++) if (STK[k] && !e[k].querySelector(".stk-i,.stk-t")) return applyStickers();
+      });
+      stkWatch.observe(host, { childList: true, subtree: true });
+      var lg = document.querySelector(".hd .lang");
+      if (lg) new MutationObserver(applyStickers).observe(lg, { subtree: true, attributes: true, attributeFilter: ["class"] });
+    }
+  }
+  function bootStickers() {
+    if (!C.supabaseUrl || !C.supabaseAnonKey) return;
+    // solo las páginas con stickers (Inicio) piden los datos
+    if (!/^(Main|Home-Claro)\.dc\.html$/.test(page)) return;
+    var ask = api("stickers?select=id,kind,image_url,text_es,text_en,color,shape,size&visible=eq.true&order=sort.asc,created_at.asc&limit=4");
+    (function wait(n) {
+      if (!document.querySelector("[data-stk]")) { if (n < 200) setTimeout(function () { wait(n + 1); }, 50); return; }
+      ask.then(function (rows) {
+        STK = rows || [];
+        if (!STK.length) return; // sin stickers elegidos → quedan los de ejemplo
+        var st = document.createElement("style"); st.textContent = STK_CSS; document.head.appendChild(st);
+        applyStickers();
+      }, function () { /* si falla, quedan los de ejemplo */ });
+    })(0);
+  }
+
   // ---------------- arranque ----------------
   function skeleton() {
     document.querySelectorAll("[data-cms]").forEach(function (b) {
@@ -502,6 +579,7 @@
     start();
   }
   load(); // empieza a pedir datos mientras la página se monta
+  bootStickers();
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
   else boot();
 })();

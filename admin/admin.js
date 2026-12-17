@@ -191,7 +191,8 @@ function shell(content) {
       h("nav", { "aria-label": "Secciones" },
         tab("solicitudes", "Solicitudes", nuevas ? h("span", { class: "badge", "aria-label": `${nuevas} nuevas` }, nuevas) : null),
         tab("proyectos", "Proyectos"),
-        tab("filtros", "Categorías y etiquetas")),
+        tab("filtros", "Categorías y etiquetas"),
+        tab("stickers", "Stickers")),
       h("a", { class: "btn o sm", href: "../Main.dc.html", target: "_blank", rel: "noopener" }, "Ver sitio"),
       h("button", { class: "btn o sm", onclick: async () => { if (dirty && !(await confirmDo("Hay cambios sin guardar. ¿Salir igual?"))) return; dirty = false; sb.auth.signOut(); } }, "Salir")),
     installTip(),
@@ -219,6 +220,7 @@ async function go(view, arg) {
   if (view === "proyectos") return viewProjects();
   if (view === "editor") return viewEditor(arg);
   if (view === "filtros") return viewTaxonomy();
+  if (view === "stickers") return viewStickers();
   return viewQuotes();
 }
 async function loadTaxonomy() {
@@ -333,6 +335,7 @@ function drawProjects() {
       h("div", { class: "ctl" },
         h("button", { class: "btn o sm icon", title: "Subir", "aria-label": `Subir ${p.title_es}`, disabled: filtered || i === 0, onclick: () => move(i, -1) }, "↑"),
         h("button", { class: "btn o sm icon", title: "Bajar", "aria-label": `Bajar ${p.title_es}`, disabled: filtered || i === state.projects.length - 1, onclick: () => move(i, 1) }, "↓"),
+        !p.published ? h("button", { class: "btn o sm", title: "Mostrar en el sitio", onclick: () => quickPublish(p) }, "Publicar") : null,
         h("button", { class: "btn sm", onclick: () => go("editor", p.id) }, "Editar")));
   });
   shell(h("div", {},
@@ -361,16 +364,17 @@ async function move(i, dir) {
 }
 
 // ---------------------------------------------------------------- imágenes
-async function compress(file) {
+async function compress(file, opt = {}) {
   if (!/^image\//.test(file.type)) throw new Error("El archivo no es una imagen");
   if (file.type === "image/gif") return { blob: file, ext: "gif", type: "image/gif" }; // conserva animación
   const bmp = await createImageBitmap(file);
-  const max = 2000, k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const max = opt.max || 2000, k = Math.min(1, max / Math.max(bmp.width, bmp.height));
   const c = document.createElement("canvas");
   c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
   c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
   let blob = await new Promise((r) => c.toBlob(r, "image/webp", 0.86));
   if (blob && blob.type === "image/webp") return { blob, ext: "webp", type: "image/webp" };
+  if (opt.alpha) { blob = await new Promise((r) => c.toBlob(r, "image/png")); return { blob, ext: "png", type: "image/png" }; } // conserva fondo transparente
   blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.88));
   return { blob, ext: "jpg", type: "image/jpeg" };
 }
@@ -418,7 +422,7 @@ async function viewEditor(id) {
     p = pr.data; images = im.data || []; tagIds = (tg.data || []).map((x) => x.tag_id);
   } else {
     const minSort = Math.min(0, ...state.projects.map((x) => x.sort || 0));
-    p = { id: uuid(), kind: "proyecto", slug: "", category_id: state.categories[0] ? state.categories[0].id : null, published: false, featured: false, sort: minSort - 1, client: "", year: String(new Date().getFullYear()), video_url: "", cover_url: "", cover_path: "" };
+    p = { id: uuid(), kind: "proyecto", slug: "", category_id: state.categories[0] ? state.categories[0].id : null, published: true, featured: false, sort: minSort - 1, client: "", year: String(new Date().getFullYear()), video_url: "", cover_url: "", cover_path: "" };
     TEXTS.forEach(([k]) => { p[k + "_es"] = ""; p[k + "_en"] = ""; });
   }
   const isNew = !id;
@@ -449,8 +453,10 @@ async function viewEditor(id) {
   cat.value = p.category_id || "";
   const kindSeg = h("div", { class: "seg", role: "radiogroup", "aria-label": "Tipo" },
     ["proyecto", "pieza"].map((v) => h("label", {}, h("input", { type: "radio", name: "kind", value: v, checked: p.kind === v, onchange: markDirty }), v === "proyecto" ? "Proyecto (caso de estudio)" : "Pieza")));
-  const pub = h("input", { type: "checkbox", checked: p.published, onchange: markDirty });
-  const feat = h("input", { type: "checkbox", checked: p.featured, onchange: markDirty });
+  const pub = h("input", { type: "checkbox", checked: p.published, onchange: () => { if (!pub.checked) feat.checked = false; markDirty(); syncSave(); } });
+  const feat = h("input", { type: "checkbox", checked: p.featured, onchange: () => { if (feat.checked) pub.checked = true; markDirty(); syncSave(); } });
+  const saveLabel = () => (pub.checked ? "Guardar y publicar" : "Guardar borrador");
+  const syncSave = () => { if (!saveBtn.disabled) saveBtn.textContent = saveLabel(); };
   const chosen = new Set(tagIds);
   const chips = h("div", { class: "chips" }, state.tags.map((t) => {
     const b = h("button", { type: "button", class: chosen.has(t.id) ? "tag" : "tag o", "aria-pressed": chosen.has(t.id), onclick: () => {
@@ -556,12 +562,12 @@ async function viewEditor(id) {
       await removeFiles(removed.splice(0));
       uploaded.length = 0;
       dirty = false;
-      toast(row.published ? "Guardado y publicado" : "Guardado como borrador");
+      toast(row.published ? (row.featured ? "Publicado y destacado en Inicio" : "Publicado en el portafolio") : "Guardado como borrador: no se ve en el sitio hasta que marques “Publicado”");
       go("proyectos");
     } catch (e) {
       fail(e, "No se pudo guardar");
     } finally {
-      saveBtn.disabled = false; saveBtn.textContent = "Guardar";
+      saveBtn.disabled = false; saveBtn.textContent = saveLabel();
     }
   }
   async function cancel() {
@@ -577,7 +583,7 @@ async function viewEditor(id) {
     await removeFiles([p.cover_path, ...images.map((im) => im.path), ...uploaded, ...removed]);
     dirty = false; toast("Eliminado"); go("proyectos");
   }
-  const saveBtn = h("button", { class: "btn", onclick: save }, "Guardar");
+  const saveBtn = h("button", { class: "btn", onclick: save }, saveLabel());
   const pageUrl = () => `../${$('input[name=kind]:checked') && $('input[name=kind]:checked').value === "pieza" ? "Pieza" : "Caso-de-Estudio"}.dc.html?p=${encodeURIComponent(p.slug)}`;
 
   shell(h("div", { class: "ed" },
@@ -593,8 +599,8 @@ async function viewEditor(id) {
       h("div", { class: "fld" }, "Etiquetas (filtros) ", h("small", {}, "toca para activar"), chips),
       h("label", { class: "fld" }, "Video (opcional) ", h("small", {}, "YouTube o Vimeo; se muestra en la galería"), video),
       h("div", { class: "acts", style: "gap:28px" },
-        h("label", { class: "chk" }, pub, "Publicado (visible en el sitio)"),
-        h("label", { class: "chk" }, feat, "★ Destacado (aparece en Inicio)"))),
+        h("label", { class: "chk" }, pub, "Publicado (visible en el sitio; sin marcar = borrador oculto)"),
+        h("label", { class: "chk" }, feat, "★ Destacado (aparece primero en el carrusel de Inicio)"))),
     h("section", { class: "card" }, h("h3", { class: "sk" }, "Textos"),
       h("p", { class: "muted", style: "margin:-8px 0 16px" }, "Título y resumen son obligatorios. Los demás son opcionales, pero si llenas uno en un idioma, llénalo también en el otro."),
       textRows),
@@ -609,6 +615,14 @@ async function viewEditor(id) {
       h("button", { class: "btn o sm", onclick: cancel }, "Cancelar"),
       saveBtn)));
   err.style.color = "#FFB4A8";
+}
+
+async function quickPublish(p) {
+  const { error } = await sb.from("projects").update({ published: true }).eq("id", p.id);
+  if (error) return fail(error, "No se pudo publicar");
+  p.published = true;
+  toast("Publicado: ya se ve en el sitio");
+  go("proyectos");
 }
 
 // ---------------------------------------------------------------- categorías y etiquetas
@@ -672,4 +686,135 @@ async function viewTaxonomy() {
     h("div", { class: "tx" },
       block("categories", "Categorías", "Botones grandes del filtro y tarjetas de la sección Portafolio en Inicio.", true),
       block("tags", "Etiquetas", "Filtros pequeños (Logo, Packaging…). Un proyecto puede tener varias.", false))));
+}
+
+// ---------------------------------------------------------------- stickers
+const STK_MAX = 4;
+const STK_POS = ["arriba a la izquierda", "abajo a la izquierda", "arriba a la derecha", "abajo a la derecha"];
+const STK_COLORS = { naranja: ["#FFA93D", "#0D367D"], crema: ["#EDE6D9", "#0D367D"], azul: ["#0D367D", "#EDE6D9"] };
+const STK_SIZES = { s: 130, m: 175, l: 225 };
+function stickerPreview(s, scale = 0.62) {
+  const px = Math.round(STK_SIZES[s.size || "m"] * scale);
+  const box = { width: px + "px", height: px + "px", display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center", flex: "none", transform: "rotate(-6deg)" };
+  if (s.kind === "imagen") {
+    return h("div", { style: Object.entries(box).map(([k, v]) => k.replace(/[A-Z]/g, (m) => "-" + m.toLowerCase()) + ":" + v).join(";") },
+      s.image_url ? h("img", { src: s.image_url, alt: "", style: "width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 4px 0 rgba(13,54,125,.35))" }) : h("span", { class: "muted" }, "Sin imagen"));
+  }
+  const [bg, fg] = STK_COLORS[s.color || "naranja"];
+  const css = Object.entries(box).map(([k, v]) => k.replace(/[A-Z]/g, (m) => "-" + m.toLowerCase()) + ":" + v).join(";") +
+    `;background:${bg};color:${fg};border:5px solid #EDE6D9;box-shadow:0 0 0 2px #0D367D,0 5px 0 rgba(13,54,125,.35);border-radius:${s.shape === "circulo" ? "50%" : "18px"};padding:6px;box-sizing:border-box;font-size:${Math.round({ s: 17, m: 21, l: 26 }[s.size || "m"] * scale)}px;line-height:1.05;overflow-wrap:anywhere`;
+  return h("div", { style: css }, h("span", { class: "sk" }, s.text_es || "Texto"));
+}
+async function viewStickers() {
+  shell(h("p", { class: "boot" }, "Cargando…"));
+  const { data, error } = await sb.from("stickers").select("*").order("sort").order("created_at");
+  if (error) return shell(h("div", { class: "card" }, h("h3", { class: "sk" }, "No se pudieron cargar los stickers"), h("p", {}, error.message)));
+  const list = data || [];
+  const visibles = list.filter((x) => x.visible);
+  const posOf = (it) => visibles.indexOf(it);
+
+  const persistOrder = async () => {
+    list.forEach((x, k) => (x.sort = k + 1));
+    const r = await Promise.all(list.map((x) => sb.from("stickers").update({ sort: x.sort }).eq("id", x.id)));
+    const bad = r.find((x) => x.error); if (bad) return fail(bad.error, "No se pudo reordenar");
+    viewStickers();
+  };
+  const addImages = async (files) => {
+    if (!files.length) return;
+    let n = 0, vis = visibles.length;
+    toast(files.length > 1 ? `Subiendo ${files.length} stickers…` : "Subiendo sticker…");
+    for (const file of files) {
+      try {
+        const { blob, ext, type } = await compress(file, { max: 700, alpha: true });
+        const path = `stickers/${uuid()}.${ext}`;
+        const up = await sb.storage.from(BUCKET).upload(path, blob, { contentType: type, cacheControl: "31536000", upsert: false });
+        if (up.error) throw up.error;
+        const url = sb.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
+        const visible = vis < STK_MAX; if (visible) vis++;
+        const ins = await sb.from("stickers").insert({ kind: "imagen", image_url: url, image_path: path, visible, size: "m", sort: list.length + 1 + n });
+        if (ins.error) { await removeFiles([path]); throw ins.error; }
+        n++;
+      } catch (e) { fail(e, `No se pudo subir “${file.name}”`); }
+    }
+    if (n) { toast(n === 1 ? "Sticker añadido" : `${n} stickers añadidos`); viewStickers(); }
+  };
+  const addText = async () => {
+    const ins = await sb.from("stickers").insert({ kind: "texto", text_es: "¡Hola!", text_en: "Hi!", color: "naranja", shape: "circulo", size: "m", visible: visibles.length < STK_MAX, sort: list.length + 1 });
+    if (ins.error) return fail(ins.error, "No se pudo crear");
+    toast("Sticker de texto creado: cambia el texto y guarda"); viewStickers();
+  };
+
+  const card = (it, i) => {
+    const draft = Object.assign({}, it);
+    const prevBox = h("div", { class: "stk-prev" }, stickerPreview(draft));
+    const redraw = () => prevBox.replaceChildren(stickerPreview(draft));
+    const sel = (key, opts) => {
+      const el = h("select", { class: "in", onchange: () => { draft[key] = el.value; redraw(); } }, opts.map(([v, l]) => h("option", { value: v, selected: draft[key] === v ? true : null }, l)));
+      return el;
+    };
+    const size = sel("size", [["s", "Pequeño"], ["m", "Mediano"], ["l", "Grande"]]);
+    let tes, ten, color, shape;
+    if (it.kind === "texto") {
+      tes = h("input", { class: "in", value: it.text_es || "", maxlength: 40, oninput: () => { draft.text_es = tes.value; redraw(); } });
+      ten = h("input", { class: "in", value: it.text_en || "", maxlength: 40, oninput: () => { draft.text_en = ten.value; } });
+      color = sel("color", [["naranja", "Naranja"], ["crema", "Crema"], ["azul", "Azul"]]);
+      shape = sel("shape", [["circulo", "Círculo"], ["redondeado", "Cuadrado redondeado"]]);
+    }
+    const vis = h("input", { type: "checkbox", checked: it.visible });
+    vis.addEventListener("change", async () => {
+      if (vis.checked && visibles.length >= STK_MAX) { vis.checked = false; return toast(`Solo caben ${STK_MAX} stickers en la página. Oculta otro primero.`, true); }
+      const { error } = await sb.from("stickers").update({ visible: vis.checked }).eq("id", it.id);
+      if (error) { vis.checked = !vis.checked; return fail(error, "No se pudo cambiar"); }
+      toast(vis.checked ? "Ahora se ve en la página" : "Oculto de la página"); viewStickers();
+    });
+    const save = async () => {
+      const rec = { size: size.value };
+      if (it.kind === "texto") {
+        rec.text_es = tes.value.trim(); rec.text_en = ten.value.trim(); rec.color = color.value; rec.shape = shape.value;
+        if (!rec.text_es || !rec.text_en) return toast("Escribe el texto en ES y EN", true);
+      }
+      const { error } = await sb.from("stickers").update(rec).eq("id", it.id);
+      if (error) return fail(error, "No se pudo guardar");
+      toast("Guardado"); viewStickers();
+    };
+    const del = async () => {
+      if (!(await confirmDo("¿Eliminar este sticker?"))) return;
+      const { error } = await sb.from("stickers").delete().eq("id", it.id);
+      if (error) return fail(error, "No se pudo eliminar");
+      await removeFiles([it.image_path]);
+      toast("Eliminado"); viewStickers();
+    };
+    const swap = (d) => { const j = i + d; [list[i], list[j]] = [list[j], list[i]]; persistOrder(); };
+    const pos = posOf(it);
+    return h("div", { class: "card stk-card" + (it.visible ? "" : " off") },
+      prevBox,
+      h("div", { class: "stk-f" },
+        h("div", { class: "meta" },
+          h("span", { class: "tag o" }, it.kind === "imagen" ? "Imagen" : "Texto"),
+          it.visible ? h("span", { class: "tag st-respondida" }, `Visible · ${STK_POS[pos]}`) : h("span", { class: "tag st-archivada" }, "Oculto")),
+        h("label", { class: "chk" }, vis, "Mostrar en la página"),
+        h("div", { class: "grid2" },
+          h("label", { class: "fld" }, "Tamaño", size),
+          it.kind === "texto" ? h("label", { class: "fld" }, "Color", color) : null,
+          it.kind === "texto" ? h("label", { class: "fld" }, "Texto ES", tes) : null,
+          it.kind === "texto" ? h("label", { class: "fld" }, "Texto EN", ten) : null,
+          it.kind === "texto" ? h("label", { class: "fld" }, "Forma", shape) : null),
+        h("div", { class: "acts" },
+          h("button", { class: "btn o sm icon", title: "Antes", "aria-label": "Mover antes", disabled: i === 0, onclick: () => swap(-1) }, "↑"),
+          h("button", { class: "btn o sm icon", title: "Después", "aria-label": "Mover después", disabled: i === list.length - 1, onclick: () => swap(1) }, "↓"),
+          h("button", { class: "btn sm", onclick: save }, "Guardar"),
+          h("button", { class: "btn danger sm", onclick: del }, "Eliminar"))));
+  };
+
+  shell(h("div", {},
+    h("div", { class: "head" }, h("h1", {}, "Stickers"),
+      h("a", { class: "btn o sm", href: "../Main.dc.html", target: "_blank", rel: "noopener" }, "Ver en Inicio")),
+    h("section", { class: "card" },
+      h("p", { style: "margin:0 0 6px" }, h("b", {}, `Visibles: ${visibles.length} de ${STK_MAX}. `),
+        "Se muestran en Inicio (modo oscuro y claro) y los visitantes pueden arrastrarlos. El orden define el lugar: 1.º arriba a la izquierda, 2.º abajo a la izquierda, 3.º arriba a la derecha y 4.º abajo a la derecha."),
+      h("p", { class: "muted", style: "margin:0 0 16px" }, list.length ? "Si ocultas todos, vuelven a verse los stickers de ejemplo." : "Aún no hay stickers: se ven los de ejemplo. Sube tus diseños en PNG con fondo transparente para que luzcan recortados."),
+      h("div", { class: "stk-add" },
+        dropZone("+ Subir stickers (imagen)", true, addImages),
+        h("button", { class: "btn o", onclick: addText }, "+ Sticker de texto"))),
+    h("div", { class: "stk-grid" }, list.map(card))));
 }

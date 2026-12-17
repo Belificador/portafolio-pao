@@ -176,6 +176,32 @@ grant select on public.admins to authenticated;
 revoke all on public.quotes from anon;
 grant execute on function public.is_admin() to anon, authenticated;
 
+-- ---------- Stickers de la página de Inicio ----------
+-- Hasta 4 visibles; el orden (sort) define la posición: 1 arriba-izq, 2 abajo-izq, 3 arriba-der, 4 abajo-der.
+create table if not exists public.stickers (
+  id uuid primary key default gen_random_uuid(),
+  kind text not null default 'imagen' check (kind in ('imagen', 'texto')),
+  image_url text,
+  image_path text,
+  text_es text check (char_length(text_es) <= 40),
+  text_en text check (char_length(text_en) <= 40),
+  color text not null default 'naranja' check (color in ('naranja', 'crema', 'azul')),
+  shape text not null default 'redondeado' check (shape in ('redondeado', 'circulo')),
+  size text not null default 'm' check (size in ('s', 'm', 'l')),
+  visible boolean not null default true,
+  sort int not null default 0,
+  created_at timestamptz not null default now(),
+  check (kind <> 'imagen' or image_url is not null),
+  check (kind <> 'texto' or (coalesce(text_es, '') <> '' and coalesce(text_en, '') <> ''))
+);
+alter table public.stickers enable row level security;
+drop policy if exists "stickers: visibles" on public.stickers;
+create policy "stickers: visibles" on public.stickers for select using (visible or public.is_admin());
+drop policy if exists "stickers: admin" on public.stickers;
+create policy "stickers: admin" on public.stickers for all using (public.is_admin()) with check (public.is_admin());
+grant select on public.stickers to anon, authenticated;
+grant insert, update, delete on public.stickers to authenticated;
+
 -- ---------- Imágenes (Storage) ----------
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('portafolio', 'portafolio', true, 10485760, array['image/webp', 'image/jpeg', 'image/png', 'image/gif', 'image/avif'])
