@@ -1,0 +1,139 @@
+/* Versión móvil y tablet del portafolio.
+   Las plantillas traen medidas fijas en línea (pensadas para 1440 px); aquí se adaptan
+   con selectores de atributo + !important. Solo aplica en pantallas angostas:
+   la versión de computadora no cambia. */
+
+/* El botón ☰ solo existe en móvil */
+.mnav-btn{display:none}
+
+/* ---------------- tablet (≤ 1100 px) ---------------- */
+@media (max-width:1100px){
+  .sec{padding:60px 32px!important}
+  .hd{margin:14px 20px 0!important}
+  .pg>section[style*="padding: 0px 300px"]{padding:0 230px!important}
+  .pg>section[style*="padding: 0px 300px"] h1[style*="font-size: 54px"]{font-size:42px!important}
+  [style*="gap: 96px"]{gap:48px!important}
+  [style*="font-size: 56px"]{font-size:44px!important}
+  [style*="grid-template-columns: minmax(0px, 1fr) 330px 400px"]{grid-template-columns:1fr 1fr!important}
+  [style*="grid-template-columns: repeat(5, minmax(0px, 1fr))"]{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+  [style*="width: 1040px"]{width:auto!important;max-width:calc(100vw - 40px)!important}
+  .cms-track{grid-auto-columns:calc((100% - 48px)/3)!important}
+}
+
+/* ---------------- móvil y tablet vertical (≤ 900 px) ---------------- */
+@media (max-width:900px){
+  html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+  body{font-size:15px}
+
+  /* Encabezado compacto: logo · Cotizar · ☰ (el menú despliega secciones, idioma y tema) */
+  .hd{margin:10px 10px 0!important;padding:8px 8px 8px 18px!important;gap:10px!important;border-radius:30px!important;flex-wrap:wrap;top:10px!important}
+  .hd>a.sk{font-size:20px!important;order:1;margin-right:auto}
+  .hd>nav{display:none!important;order:4;flex-basis:100%;flex-direction:column;gap:0!important;padding:6px 4px 2px}
+  .hd>nav a{padding:13px 6px;font-size:17px;border-top:2px solid color-mix(in srgb,var(--ink) 20%,transparent)}
+  .hd>div{order:2;gap:8px!important}
+  .hd>div .lang,.hd>div .sw{display:none!important}
+  .hd>div .btn{padding:9px 16px!important;font-size:14px!important}
+  .mnav-btn{display:flex;order:3;align-items:center;justify-content:center;width:42px;height:42px;flex:none;border:2px solid var(--ink);border-radius:50%;background:transparent;color:var(--ink);font:700 20px/1 'Montserrat Alternates',sans-serif;cursor:pointer;padding:0}
+  html.mnav-open .hd{border-radius:26px!important}
+  html.mnav-open .hd>nav{display:flex!important}
+  html.mnav-open .hd>div{order:5;flex-basis:100%;justify-content:space-between;padding:10px 4px 4px;border-top:2px solid color-mix(in srgb,var(--ink) 20%,transparent)}
+  html.mnav-open .hd>div .lang,html.mnav-open .hd>div .sw{display:flex!important}
+  section[id]{scroll-margin-top:84px!important}
+
+  /* Espaciados generales */
+  .sec{padding:44px 18px!important}
+  .ft{padding:40px 18px 28px!important}
+  .pg>.alt[style*="padding-top: 120px"]{padding-top:84px!important}
+  [style*="gap: 96px"],[style*="gap: 72px 56px"]{gap:36px!important}
+  [style*="gap: 56px"]{gap:28px!important}
+  [style*="gap: 36px"]{gap:20px!important}
+
+  /* Columnas → una sola */
+  [style*="grid-template-columns: 1fr 1fr"],
+  [style*="grid-template-columns: 1.2fr 1fr"],
+  [style*="grid-template-columns: minmax(0px, 1fr) 330px 400px"]{grid-template-columns:minmax(0,1fr)!important}
+  [style*="grid-template-columns: repeat(5, minmax(0px, 1fr))"],
+  [style*="grid-template-columns: repeat(4, 1fr)"]{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  [style*="display: flex; gap: 96px"],
+  .pg>section[style*="display: flex"][style*="gap: 96px"]{flex-direction:column!important}
+  [style*="width: 360px"][style*="flex: none"]{width:min(330px,86vw)!important}
+  [style*="width: 1040px"]{width:auto!important;max-width:calc(100vw - 20px)!important}
+  [style*="min-height: 900px"]{min-height:0!important}
+
+  /* Títulos */
+    [style*="font-size: 56px"],[style*="font-size: 54px"]{font-size:33px!important}
+  [style*="font-size: 48px"],.inv{font-size:31px!important}
+  [style*="font-size: 44px"]{font-size:29px!important}
+  [style*="font-size: 40px"]{font-size:28px!important}
+  [style*="font-size: 34px"]{font-size:25px!important}
+  [style*="font-size: 28px"]:not(.hd>a){font-size:22px!important}
+  [style*="font-size: 24px"]:not(.st span){font-size:20px!important}
+  [style*="font-size: 22px"]{font-size:19px!important}
+  [style*="font-size: 20px"]:not(.st span){font-size:17px!important}
+  h1,h2,h3{overflow-wrap:break-word;hyphens:manual}
+
+  /* Encabezados de sección con controles a la derecha → apilados */
+  .sec>div[style*="justify-content: space-between"]{flex-wrap:wrap;gap:14px;align-items:center!important}
+  .sec>div[style*="justify-content: space-between"]>div>span[style*="font-size: 13px"]{display:none}
+
+  /* Botones en fila → se acomodan */
+  [style*="display: flex; gap: 16px"],[style*="display: flex; gap: 12px"]{flex-wrap:wrap}
+
+  /* ---------- Inicio: portada + stickers ---------- */
+  .pg>section[style*="padding: 0px 300px"]{height:auto!important;min-height:0!important;padding:250px 18px 104px!important;justify-content:flex-start!important}
+  .pg>section[style*="padding: 0px 300px"] h1 span{padding:0 10px!important}
+  .pg>section[style*="padding: 0px 300px"]>p{margin:18px 0 26px!important}
+  .pg>section[style*="padding: 0px 300px"]>div[style*="bottom: 24px"]{width:calc(100% - 24px);flex-wrap:wrap;justify-content:center;bottom:20px!important;row-gap:8px!important}
+  .pg>section[style*="padding: 0px 300px"]>div[style*="bottom: 24px"]>span{flex-basis:100%;text-align:center;font-size:12px!important}
+  /* stickers: más pequeños y en una franja arriba del título */
+  .st[data-stk]{border-width:5px!important}
+  .st[data-stk]:not([data-stk-size]){width:104px!important;height:104px!important}
+  .st[data-stk] span{font-size:13px!important}
+  .st[data-stk]:nth-child(5){left:4%!important;top:14px!important}
+  .st[data-stk]:nth-child(6){left:34%!important;top:118px!important}
+  .st[data-stk]:nth-child(7){right:4%!important;left:auto!important;top:10px!important}
+  .st[data-stk]:nth-child(8){right:6%!important;left:auto!important;top:128px!important}
+
+  .pg>section[style*="padding: 0px 300px"]>div[style*="display: flex; gap: 16px"]{justify-content:center}
+  [style*="font-size: 190px"]{font-size:20vw!important}
+  /* Sobre mí: habilidades en filas de varias */
+  .bd{padding:10px 16px!important}
+
+  .bd{font-size:13px!important}
+  /* Ventana Cotizar */
+  .qov{padding:10px!important;align-items:flex-start!important}
+  .qbox{max-height:calc(100dvh - 20px)!important;padding:26px 18px 22px!important;border-radius:22px!important}
+  #q-title{font-size:30px!important;padding-right:48px}
+  .qci a{font-size:15px!important;width:auto!important;overflow-wrap:anywhere}
+  .qci .tag{min-width:64px}
+  .qx{top:12px!important;right:12px!important}
+
+  /* ---------- Tarjetas de categorías ---------- */
+  .cats{grid-template-columns:minmax(0,1fr)!important}
+  .cat{min-height:0!important;padding:24px 22px!important;border-left:0!important}
+  .cat+.cat{border-top:2px solid #0D367D!important}
+
+  /* ---------- Contenido administrable ---------- */
+  .cms-track{grid-auto-columns:82%!important;gap:16px!important}
+}
+@media (min-width:561px) and (max-width:900px){
+  .cms-track{grid-auto-columns:calc((100% - 16px)/2)!important}
+}
+@media (max-width:900px){
+
+  /* ---------- Datos de contacto ---------- */
+  .crow{grid-template-columns:minmax(0,1fr) auto!important;gap:4px 12px!important;padding:14px 0!important}
+  .crow .clab{grid-column:1/-1}
+  .cval{font-size:16px!important}
+  .ccta{flex-wrap:wrap;gap:12px}
+
+  /* ---------- Pie ---------- */
+  .ft [style*="justify-content: space-between"]{flex-wrap:wrap;gap:12px}
+}
+
+/* ---------------- teléfonos pequeños (≤ 380 px) ---------------- */
+@media (max-width:380px){
+  .hd>a.sk{font-size:17px!important}
+  .hd>div .btn{padding:8px 12px!important}
+  [style*="font-size: 56px"],[style*="font-size: 54px"]{font-size:28px!important}
+}

@@ -199,6 +199,38 @@
     }
   }
 
+  // Menú ☰ en móvil: se añade al encabezado; despliega secciones, idioma y tema.
+  function mobileNav() {
+    var hd = document.querySelector(".hd");
+    if (!hd) return;
+    if (hd.querySelector(".mnav-btn")) return;
+    var b = document.createElement("button");
+    b.type = "button"; b.className = "mnav-btn"; b.setAttribute("aria-expanded", "false");
+    b.setAttribute("aria-label", "Menú"); b.textContent = "☰";
+    hd.appendChild(b);
+  }
+  function setNav(open) {
+    document.documentElement.classList.toggle("mnav-open", open);
+    var b = document.querySelector(".mnav-btn");
+    if (b) { b.setAttribute("aria-expanded", open ? "true" : "false"); b.textContent = open ? "✕" : "☰"; }
+  }
+  document.addEventListener("click", function (e) {
+    var t = e.target.closest ? e.target : e.target.parentElement;
+    if (t.closest(".mnav-btn")) { setNav(!document.documentElement.classList.contains("mnav-open")); return; }
+    if (!document.documentElement.classList.contains("mnav-open")) return;
+    if (t.closest(".hd nav a") || t.closest("[data-cotizar]") || !t.closest(".hd")) setNav(false);
+  });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") setNav(false); });
+  // el encabezado lo monta el runtime: esperar a que exista y vigilar si se vuelve a montar
+  (function waitHd(n) {
+    if (document.querySelector(".hd")) {
+      mobileNav();
+      new MutationObserver(mobileNav).observe(document.body, { childList: true, subtree: true });
+      return;
+    }
+    if (n < 200) setTimeout(function () { waitHd(n + 1); }, 50);
+  })(0);
+
   // Acceso discreto al panel: 3 clics seguidos en el logo del encabezado → /admin.
   // Un clic normal sigue yendo al inicio (con una espera mínima para poder contar).
   var logoN = 0, logoT = null;

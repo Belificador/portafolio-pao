@@ -74,7 +74,9 @@
     ".cms-gal{display:grid;gap:32px}.cms-gal .row2{display:grid;grid-template-columns:1fr 1fr;gap:32px}",
     ".cms-gal img{display:block;width:100%;height:auto;border:2px solid #558AE7;border-radius:12px;box-sizing:border-box}",
     ".cms-video{position:relative;width:100%;aspect-ratio:16/9;border:2px solid #558AE7;border-radius:12px;overflow:hidden}.cms-video iframe{position:absolute;inset:0;width:100%;height:100%;border:0}",
-    "@media (max-width:1000px){.cms-track{grid-auto-columns:calc((100% - 24px)/2)}.cms-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.cms-modal{grid-template-columns:1fr}}"
+    "@media (max-width:1000px){.cms-track{grid-auto-columns:calc((100% - 24px)/2)}.cms-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.cms-modal{grid-template-columns:1fr}}",
+    "@media (max-width:560px){.cms-grid{grid-template-columns:minmax(0,1fr);grid-auto-rows:auto;gap:18px}.cms-grid>*{grid-column:auto!important}.cms-grid .pc{min-height:330px}}",
+    "@media (max-width:900px){.cms-sep{display:none!important}.cms-q{margin-left:0!important;flex-basis:100%}.cms-q input{flex:1;width:auto!important}.cms-gal,.cms-gal .row2{gap:16px}.cms-modal{padding:18px;gap:18px;max-height:calc(100vh - 20px)}}"
   ].join("\n");
 
   // ---------------- utilidades ----------------
@@ -239,10 +241,10 @@
     box.innerHTML =
       '<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap" role="group" aria-label="' + L.filters + '">' +
       btn("cat", "", L.all) + DATA.categories.map(function (c) { return btn("cat", c.slug, f(c, "name")); }).join("") +
-      '<span style="width:2px;height:32px;background:var(--ink);margin:0 6px"></span>' +
+      '<span class="cms-sep" style="width:2px;height:32px;background:var(--ink);margin:0 6px"></span>' +
       btn("kind", "proyecto", L.projects) + btn("kind", "pieza", L.pieces) +
-      '<label style="margin-left:auto;font-weight:700;display:flex;gap:10px;align-items:center">' + L.search +
-      '<input type="search" data-fq style="padding:12px 18px;border-radius:999px;border:2px solid var(--ink);background:transparent;color:var(--ink);font-family:inherit;font-size:15px;width:220px"></label></div>' +
+      '<label class="cms-q" style="margin-left:auto;font-weight:700;display:flex;gap:10px;align-items:center">' + L.search +
+      '<input type="search" data-fq style="padding:12px 18px;border-radius:999px;border:2px solid var(--ink);background:transparent;color:var(--ink);font-family:inherit;font-size:15px;width:220px;max-width:100%;box-sizing:border-box"></label></div>' +
       '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:18px">' +
       DATA.tags.map(function (g) {
         var on = S.tag === g.slug;
