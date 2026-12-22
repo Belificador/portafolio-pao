@@ -45,6 +45,9 @@ Authentication → Users → tu usuario → borra el factor MFA y vuelve a vincu
 - **Proyectos**: crea/edita proyectos (caso de estudio) y piezas; textos en ES y EN, portada, galería,
   categoría, etiquetas, destacado y publicado/borrador. ↑ ↓ cambia el orden en el sitio.
 - **Categorías y etiquetas**: los filtros del portafolio y las tarjetas de categorías del inicio.
+- **Stickers**: los stickers arrastrables de la portada del inicio.
+- **Sobre mí**: el link del botón “Ver currículum” (tarjeta Experiencia) y los logos de
+  *Habilidades y herramientas* (SVG o PNG con fondo transparente; cada logo se ve como sticker).
 
 ## Ver en local
 

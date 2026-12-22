@@ -6,6 +6,38 @@
 /* El botón ☰ solo existe en móvil */
 .mnav-btn{display:none}
 
+/* Logo: "logogrande" en computadora, "logochiquitox" en móvil (≤ 900 px).
+   El SVG se usa como máscara y el color es el del texto (currentColor):
+   tema oscuro #EDE6D9, tema claro #0D367D; en el pie (fondo invertido) toma el color contrario.
+   El tamaño va en em, así sigue el font-size de cada lugar (encabezado, pie…). */
+.logo-g,.logo-c{display:inline-block;vertical-align:middle;background-color:currentColor;user-select:none;
+  -webkit-mask:var(--logo) center/contain no-repeat;mask:var(--logo) center/contain no-repeat}
+.logo-g{--logo:url(../logos/logogrande.svg);height:1.4em;aspect-ratio:1241.19/380.5}
+.logo-c{--logo:url(../logos/logochiquitox.svg);display:none;height:2.1em;aspect-ratio:710.44/611.61}
+@media (max-width:900px){
+  .logo-g{display:none}
+  .logo-c{display:inline-block}
+}
+
+/* Portada: las palabras de la etiqueta naranja pasan en barrido horizontal
+   (Branding → Diseño Gráfico → Diseño Multimedia): cada una entra por la derecha,
+   se queda y sale por la izquierda. 2.5 s cada una, en bucle. */
+.rot{overflow:hidden;vertical-align:bottom;justify-items:stretch;align-items:center;max-width:100%;box-sizing:border-box}
+.rot>span{grid-area:1/1;text-align:center;white-space:nowrap;opacity:0;animation:rot 7.5s cubic-bezier(.65,0,.25,1) infinite both}
+.rot>span:nth-child(2){animation-delay:2.5s}
+.rot>span:nth-child(3){animation-delay:5s}
+@keyframes rot{
+  0%{transform:translateX(calc(100% + 24px));opacity:1}
+  6%,30%{transform:translateX(0);opacity:1}
+  36%,100%{transform:translateX(calc(-100% - 24px));opacity:1}
+}
+/* en pantallas angostas la palabra más larga ("Diseño Multimedia") debe caber en una línea */
+@media (max-width:900px){.rot{font-size:min(1em,5.6vw)}}
+@media (prefers-reduced-motion:reduce){
+  .rot>span{animation:none}
+  .rot>span:first-child{opacity:1}
+}
+
 /* ---------------- tablet (≤ 1100 px) ---------------- */
 @media (max-width:1100px){
   .sec{padding:60px 32px!important}
@@ -17,7 +49,7 @@
   [style*="grid-template-columns: minmax(0px, 1fr) 330px 400px"]{grid-template-columns:1fr 1fr!important}
   [style*="grid-template-columns: repeat(5, minmax(0px, 1fr))"]{grid-template-columns:repeat(3,minmax(0,1fr))!important}
   [style*="width: 1040px"]{width:auto!important;max-width:calc(100vw - 40px)!important}
-  .cms-track{grid-auto-columns:calc((100% - 48px)/3)!important}
+  .cms-track{grid-auto-columns:calc((100cqw - 48px)/3)!important}
 }
 
 /* ---------------- móvil y tablet vertical (≤ 900 px) ---------------- */
@@ -81,7 +113,7 @@
 
   /* ---------- Inicio: portada + stickers ---------- */
   .pg>section[style*="padding: 0px 300px"]{height:auto!important;min-height:0!important;padding:250px 18px 104px!important;justify-content:flex-start!important}
-  .pg>section[style*="padding: 0px 300px"] h1 span{padding:0 10px!important}
+  .pg>section[style*="padding: 0px 300px"] h1>span{padding:0 10px!important}
   .pg>section[style*="padding: 0px 300px"]>p{margin:18px 0 26px!important}
   .pg>section[style*="padding: 0px 300px"]>div[style*="bottom: 24px"]{width:calc(100% - 24px);flex-wrap:wrap;justify-content:center;bottom:20px!important;row-gap:8px!important}
   .pg>section[style*="padding: 0px 300px"]>div[style*="bottom: 24px"]>span{flex-basis:100%;text-align:center;font-size:12px!important}
@@ -114,10 +146,10 @@
   .cat+.cat{border-top:2px solid #0D367D!important}
 
   /* ---------- Contenido administrable ---------- */
-  .cms-track{grid-auto-columns:82%!important;gap:16px!important}
+  .cms-track{grid-auto-columns:82cqw!important;gap:16px!important}
 }
 @media (min-width:561px) and (max-width:900px){
-  .cms-track{grid-auto-columns:calc((100% - 16px)/2)!important}
+  .cms-track{grid-auto-columns:calc((100cqw - 16px)/2)!important}
 }
 @media (max-width:900px){
 

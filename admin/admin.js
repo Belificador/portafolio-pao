@@ -192,7 +192,8 @@ function shell(content) {
         tab("solicitudes", "Solicitudes", nuevas ? h("span", { class: "badge", "aria-label": `${nuevas} nuevas` }, nuevas) : null),
         tab("proyectos", "Proyectos"),
         tab("filtros", "Categorías y etiquetas"),
-        tab("stickers", "Stickers")),
+        tab("stickers", "Stickers"),
+        tab("sobremi", "Sobre mí")),
       h("a", { class: "btn o sm", href: "../Main.dc.html", target: "_blank", rel: "noopener" }, "Ver sitio"),
       h("button", { class: "btn o sm", onclick: async () => { if (dirty && !(await confirmDo("Hay cambios sin guardar. ¿Salir igual?"))) return; dirty = false; sb.auth.signOut(); } }, "Salir")),
     installTip(),
@@ -221,6 +222,7 @@ async function go(view, arg) {
   if (view === "editor") return viewEditor(arg);
   if (view === "filtros") return viewTaxonomy();
   if (view === "stickers") return viewStickers();
+  if (view === "sobremi") return viewAbout();
   return viewQuotes();
 }
 async function loadTaxonomy() {
@@ -363,11 +365,134 @@ async function move(i, dir) {
   if (bad) fail(bad.error, "No se pudo reordenar");
 }
 
+// ---------------------------------------------------------------- sobre mí
+// Link del currículum (botón de la tarjeta Experiencia) y logos de Habilidades y herramientas.
+function skillPreview(url, name) {
+  return h("div", { class: "skl-prev" }, url ? h("img", { src: url, alt: name || "" }) : h("span", { class: "muted" }, "Sin logo"));
+}
+function niceName(fileName) {
+  return fileName.replace(/\.[a-z0-9]+$/i, "").replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 40) || "Programa";
+}
+async function viewAbout() {
+  shell(h("p", { class: "boot" }, "Cargando…"));
+  const [sk, cfg] = await Promise.all([
+    sb.from("skills").select("*").order("sort").order("created_at"),
+    sb.from("site_settings").select("value").eq("key", "cv_url").maybeSingle()
+  ]);
+  const err = sk.error || cfg.error;
+  if (err) {
+    return shell(h("div", { class: "card" }, h("h3", { class: "sk" }, "No se pudo cargar Sobre mí"),
+      h("p", {}, err.message),
+      h("p", { class: "muted" }, "Si es la primera vez: en Supabase → SQL Editor, vuelve a ejecutar supabase/schema.sql para crear las tablas nuevas (site_settings y skills).")));
+  }
+  const list = sk.data || [];
+
+  // --- currículum ---
+  const cvIn = h("input", { class: "in", type: "url", inputmode: "url", placeholder: "https://drive.google.com/…", value: (cfg.data && cfg.data.value) || "", maxlength: 2000 });
+  const cvState = h("p", { class: "muted", style: "margin:8px 0 0" });
+  const showState = () => { cvState.textContent = cvIn.value.trim() ? "El botón “Ver currículum” abre este link en una pestaña nueva." : "Sin link: el botón se ve atenuado y no se puede pulsar."; };
+  showState();
+  cvIn.addEventListener("input", showState);
+  const saveCv = async () => {
+    const v = cvIn.value.trim();
+    if (v && !/^https?:\/\/\S+$/i.test(v)) return toast("El link debe empezar con https:// (cópialo completo desde la barra del navegador)", true);
+    const { error } = await sb.from("site_settings").upsert({ key: "cv_url", value: v, updated_at: new Date().toISOString() });
+    if (error) return fail(error, "No se pudo guardar el link");
+    toast(v ? "Link del currículum guardado" : "Link quitado");
+  };
+  const testCv = () => {
+    const v = cvIn.value.trim();
+    if (!/^https?:\/\/\S+$/i.test(v)) return toast("Escribe primero un link que empiece con https://", true);
+    window.open(v, "_blank", "noopener");
+  };
+
+  // --- habilidades ---
+  const persistOrder = async () => {
+    list.forEach((x, k) => (x.sort = k + 1));
+    const r = await Promise.all(list.map((x) => sb.from("skills").update({ sort: x.sort }).eq("id", x.id)));
+    const bad = r.find((x) => x.error); if (bad) return fail(bad.error, "No se pudo reordenar");
+    viewAbout();
+  };
+  const addLogos = async (files) => {
+    if (!files.length) return;
+    let n = 0;
+    toast(files.length > 1 ? `Subiendo ${files.length} logos…` : "Subiendo logo…");
+    for (const file of files) {
+      try {
+        const { blob, ext, type } = await compress(file, { max: 400, alpha: true });
+        const path = `skills/${uuid()}.${ext}`;
+        const up = await sb.storage.from(BUCKET).upload(path, blob, { contentType: type, cacheControl: "31536000", upsert: false });
+        if (up.error) throw up.error;
+        const url = sb.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
+        const ins = await sb.from("skills").insert({ name: niceName(file.name), image_url: url, image_path: path, visible: true, sort: list.length + 1 + n });
+        if (ins.error) { await removeFiles([path]); throw ins.error; }
+        n++;
+      } catch (e) { fail(e, `No se pudo subir “${file.name}”`); }
+    }
+    if (n) { toast(n === 1 ? "Logo añadido: revisa el nombre y guarda" : `${n} logos añadidos: revisa los nombres`); viewAbout(); }
+  };
+  const card = (it, i) => {
+    const name = h("input", { class: "in", value: it.name, maxlength: 40 });
+    const vis = h("input", { type: "checkbox", checked: it.visible });
+    vis.addEventListener("change", async () => {
+      const { error } = await sb.from("skills").update({ visible: vis.checked }).eq("id", it.id);
+      if (error) { vis.checked = !vis.checked; return fail(error, "No se pudo cambiar"); }
+      toast(vis.checked ? "Ahora se ve en Sobre mí" : "Oculto de Sobre mí"); viewAbout();
+    });
+    const save = async () => {
+      const v = name.value.trim();
+      if (!v) return toast("Escribe el nombre del programa", true);
+      const { error } = await sb.from("skills").update({ name: v }).eq("id", it.id);
+      if (error) return fail(error, "No se pudo guardar");
+      toast("Guardado"); viewAbout();
+    };
+    const del = async () => {
+      if (!(await confirmDo(`¿Eliminar el logo de “${it.name}”?`))) return;
+      const { error } = await sb.from("skills").delete().eq("id", it.id);
+      if (error) return fail(error, "No se pudo eliminar");
+      await removeFiles([it.image_path]);
+      toast("Eliminado"); viewAbout();
+    };
+    const swap = (d) => { const j = i + d; [list[i], list[j]] = [list[j], list[i]]; persistOrder(); };
+    return h("div", { class: "card skl-card" + (it.visible ? "" : " off") },
+      skillPreview(it.image_url, it.name),
+      h("div", { class: "stk-f" },
+        h("div", { class: "meta" }, it.visible ? h("span", { class: "tag st-respondida" }, `Visible · ${i + 1}.º`) : h("span", { class: "tag st-archivada" }, "Oculto")),
+        h("label", { class: "fld" }, "Nombre del programa ", h("small", {}, "(se ve al pasar el cursor y lo leen los lectores de pantalla)"), name),
+        h("label", { class: "chk" }, vis, "Mostrar en Sobre mí"),
+        h("div", { class: "acts" },
+          h("button", { class: "btn o sm icon", title: "Antes", "aria-label": "Mover antes", disabled: i === 0, onclick: () => swap(-1) }, "↑"),
+          h("button", { class: "btn o sm icon", title: "Después", "aria-label": "Mover después", disabled: i === list.length - 1, onclick: () => swap(1) }, "↓"),
+          h("button", { class: "btn sm", onclick: save }, "Guardar"),
+          h("button", { class: "btn danger sm", onclick: del }, "Eliminar"))));
+  };
+
+  shell(h("div", {},
+    h("div", { class: "head" }, h("h1", {}, "Sobre mí"),
+      h("a", { class: "btn o sm", href: "../Sobre-Mi.dc.html#trayectoria", target: "_blank", rel: "noopener" }, "Ver en Sobre mí")),
+    h("section", { class: "card", style: "margin-bottom:24px" },
+      h("h2", { class: "sk", style: "font-size:24px;margin:0 0 6px" }, "Currículum"),
+      h("p", { style: "margin:0 0 14px" }, "Link del botón “Ver currículum” de la tarjeta Experiencia. Puede ser un PDF en Google Drive, Dropbox, tu LinkedIn… Asegúrate de que el link se pueda abrir sin iniciar sesión."),
+      h("label", { class: "fld", style: "margin:0" }, "Link del currículum", cvIn),
+      cvState,
+      h("div", { class: "acts", style: "display:flex;gap:8px;flex-wrap:wrap;margin-top:14px" },
+        h("button", { class: "btn sm", onclick: saveCv }, "Guardar link"),
+        h("button", { class: "btn o sm", onclick: testCv }, "Probar link ↗"))),
+    h("section", { class: "card" },
+      h("h2", { class: "sk", style: "font-size:24px;margin:0 0 6px" }, "Habilidades y herramientas"),
+      h("p", { style: "margin:0 0 6px" }, "Cada logo se ve como un sticker en Sobre mí (modo oscuro y claro), en el orden de esta lista."),
+      h("p", { class: "muted", style: "margin:0 0 16px" }, list.length
+        ? "Usa SVG o PNG con fondo transparente para que el sticker luzca recortado."
+        : "Aún no hay logos: en la página se ven nombres de ejemplo. Sube los logos de tus programas (SVG o PNG con fondo transparente)."),
+      dropZone("+ Subir logos de programas", true, addLogos)),
+    h("div", { class: "stk-grid" }, list.map(card))));
+}
+
 // ---------------------------------------------------------------- imágenes
 async function compress(file, opt = {}) {
   if (!/^image\//.test(file.type)) throw new Error("El archivo no es una imagen");
   if (file.type === "image/gif") return { blob: file, ext: "gif", type: "image/gif" }; // conserva animación
-  const bmp = await createImageBitmap(file);
+  const bmp = file.type === "image/svg+xml" ? await svgImage(file, opt.max || 2000) : await createImageBitmap(file);
   const max = opt.max || 2000, k = Math.min(1, max / Math.max(bmp.width, bmp.height));
   const c = document.createElement("canvas");
   c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
@@ -377,6 +502,22 @@ async function compress(file, opt = {}) {
   if (opt.alpha) { blob = await new Promise((r) => c.toBlob(r, "image/png")); return { blob, ext: "png", type: "image/png" }; } // conserva fondo transparente
   blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.88));
   return { blob, ext: "jpg", type: "image/jpeg" };
+}
+// Abre un SVG como imagen con un tamaño concreto (algunos SVG no traen width/height)
+async function svgImage(file, size) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.decoding = "async";
+    await new Promise((ok, ko) => { img.onload = ok; img.onerror = () => ko(new Error("No se pudo leer el SVG")); img.src = url; });
+    let w = img.naturalWidth, hh = img.naturalHeight;
+    if (!w || !hh) { w = size; hh = size; }
+    const k = size / Math.max(w, hh); // los SVG escalan sin perder calidad: se dibujan al tamaño final
+    const c = document.createElement("canvas");
+    c.width = Math.round(w * k); c.height = Math.round(hh * k);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    return c;
+  } finally { URL.revokeObjectURL(url); }
 }
 async function upload(file, projectId) {
   const { blob, ext, type } = await compress(file);

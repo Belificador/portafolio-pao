@@ -202,6 +202,40 @@ create policy "stickers: admin" on public.stickers for all using (public.is_admi
 grant select on public.stickers to anon, authenticated;
 grant insert, update, delete on public.stickers to authenticated;
 
+-- ---------- Ajustes del sitio (link del currículum…) ----------
+-- Pares clave → valor. cv_url: link del botón "Ver currículum" en Sobre mí (solo http/https).
+create table if not exists public.site_settings (
+  key text primary key check (key ~ '^[a-z0-9_]+$'),
+  value text not null default '' check (char_length(value) <= 2000),
+  updated_at timestamptz not null default now(),
+  check (key <> 'cv_url' or value = '' or value ~* '^https?://[^\s]+$')
+);
+alter table public.site_settings enable row level security;
+drop policy if exists "ajustes: lectura publica" on public.site_settings;
+create policy "ajustes: lectura publica" on public.site_settings for select using (true);
+drop policy if exists "ajustes: admin" on public.site_settings;
+create policy "ajustes: admin" on public.site_settings for all using (public.is_admin()) with check (public.is_admin());
+grant select on public.site_settings to anon, authenticated;
+grant insert, update, delete on public.site_settings to authenticated;
+
+-- ---------- Habilidades y herramientas (Sobre mí): logos de programas ----------
+create table if not exists public.skills (
+  id uuid primary key default gen_random_uuid(),
+  name text not null check (char_length(name) between 1 and 40),
+  image_url text not null,
+  image_path text,
+  visible boolean not null default true,
+  sort int not null default 0,
+  created_at timestamptz not null default now()
+);
+alter table public.skills enable row level security;
+drop policy if exists "habilidades: visibles" on public.skills;
+create policy "habilidades: visibles" on public.skills for select using (visible or public.is_admin());
+drop policy if exists "habilidades: admin" on public.skills;
+create policy "habilidades: admin" on public.skills for all using (public.is_admin()) with check (public.is_admin());
+grant select on public.skills to anon, authenticated;
+grant insert, update, delete on public.skills to authenticated;
+
 -- ---------- Imágenes (Storage) ----------
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('portafolio', 'portafolio', true, 10485760, array['image/webp', 'image/jpeg', 'image/png', 'image/gif', 'image/avif'])

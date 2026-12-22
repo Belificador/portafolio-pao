@@ -52,18 +52,24 @@
   };
 
   var CSS = [
-    ".cms-track{display:grid;grid-auto-flow:column;grid-auto-columns:calc((100% - 72px)/4);gap:24px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-behavior:smooth;scrollbar-width:none;padding:4px 12px 16px 4px;margin:-4px -12px -16px -4px}",
-    ".cms-track::-webkit-scrollbar{display:none}",
-    ".cms-track>.card{scroll-snap-align:start}",
+    ".cms-marq{container-type:inline-size;overflow:hidden;padding:22px 0 30px;margin:-22px 0 -30px}",
+    ".cms-marq.manual{overflow-x:auto;scrollbar-width:none}.cms-marq.manual::-webkit-scrollbar{display:none}",
+    ".cms-track{display:grid;grid-auto-flow:column;grid-auto-columns:calc((100cqw - 72px)/4);gap:24px;width:max-content;will-change:transform}",
     ".cms-img{display:block;width:100%;object-fit:cover;border:2px solid #558AE7;border-radius:12px;box-sizing:border-box;background:#0D367D}",
     ".cms-ph{display:flex;align-items:center;justify-content:center;text-align:center;padding:12px;width:100%;box-sizing:border-box;background:#0D367D;color:#EDE6D9;border:2px solid #558AE7;border-radius:12px;font-weight:700;font-size:14px}",
     ".cms-sk{background:linear-gradient(90deg,rgba(85,138,231,.25),rgba(85,138,231,.45),rgba(85,138,231,.25));background-size:200% 100%;animation:cmsk 1.2s linear infinite;border-radius:20px}",
     "@keyframes cmsk{to{background-position:-200% 0}}",
     ".cms-msg{text-align:center;padding:48px 24px;display:flex;flex-direction:column;align-items:center;gap:12px}",
     ".cms-msg h3{margin:0}.cms-msg p{margin:0}",
-    "[data-cms-prev][aria-disabled=true],[data-cms-next][aria-disabled=true]{opacity:.35;pointer-events:none}",
     ".cms-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:372px;grid-auto-flow:dense;gap:24px}",
     ".cms-grid .pc{display:flex;flex-direction:column}",
+    // Zoom al pasar el cursor por un proyecto: el de encima crece un poco y los demás se encogen.
+    // Solo con mouse (no en pantallas táctiles) y sin "reducir movimiento".
+    "@media (hover:hover) and (prefers-reduced-motion:no-preference){" +
+      ".cms-track>.card,.cms-grid>*{position:relative;transition:transform .4s cubic-bezier(.22,1,.36,1),opacity .4s}" +
+      ".cms-track:has(>.card:hover)>.card:not(:hover),.cms-grid:has(>*:hover)>*:not(:hover){transform:scale(.94);opacity:.85}" +
+      ".cms-track>.card:hover,.cms-grid>*:hover{transform:scale(1.06);z-index:3}" +
+    "}",
     ".cms-zoom{all:unset;display:block;cursor:zoom-in;flex:1;min-height:0}",
     ".cms-zoom:focus-visible{outline:3px solid #FFA93D;outline-offset:-3px}",
     ".cms-zoom img,.cms-zoom .cms-ph{height:100%;border-radius:12px}",
@@ -74,7 +80,7 @@
     ".cms-gal{display:grid;gap:32px}.cms-gal .row2{display:grid;grid-template-columns:1fr 1fr;gap:32px}",
     ".cms-gal img{display:block;width:100%;height:auto;border:2px solid #558AE7;border-radius:12px;box-sizing:border-box}",
     ".cms-video{position:relative;width:100%;aspect-ratio:16/9;border:2px solid #558AE7;border-radius:12px;overflow:hidden}.cms-video iframe{position:absolute;inset:0;width:100%;height:100%;border:0}",
-    "@media (max-width:1000px){.cms-track{grid-auto-columns:calc((100% - 24px)/2)}.cms-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.cms-modal{grid-template-columns:1fr}}",
+    "@media (max-width:1000px){.cms-track{grid-auto-columns:calc((100cqw - 24px)/2)}.cms-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.cms-modal{grid-template-columns:1fr}}",
     "@media (max-width:560px){.cms-grid{grid-template-columns:minmax(0,1fr);grid-auto-rows:auto;gap:18px}.cms-grid>*{grid-column:auto!important}.cms-grid .pc{min-height:330px}}",
     "@media (max-width:900px){.cms-sep{display:none!important}.cms-q{margin-left:0!important;flex-basis:100%}.cms-q input{flex:1;width:auto!important}.cms-gal,.cms-gal .row2{gap:16px}.cms-modal{padding:18px;gap:18px;max-height:calc(100vh - 20px)}}"
   ].join("\n");
@@ -156,38 +162,54 @@
   }
 
   // ---------------- destacados (carrusel) ----------------
+  // Cinta horizontal que avanza sola y sin cortes; se detiene con el cursor encima
+  // (o al tocarla en el celular). Con "reducir movimiento" queda quieta y se desliza a mano.
+  var SPEED = 40; // píxeles por segundo
   function renderFeatured(box) {
     var L = t(), list = DATA.projects.filter(function (p) { return p.featured; });
     if (!list.length) list = DATA.projects.slice(0, 8);
+    if (!list.length) { box.innerHTML = msg(L.empty, L.emptyText); return; }
     var sec = box.closest("section") || document;
-    var prev = sec.querySelector("[data-cms-prev]"), next = sec.querySelector("[data-cms-next]");
-    if (!list.length) {
-      box.innerHTML = msg(L.empty, L.emptyText);
-      [prev, next].forEach(function (b) { if (b) b.setAttribute("aria-disabled", "true"); });
+    var label = esc(sec.querySelector("h2") ? sec.querySelector("h2").textContent : "");
+    var still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    var cards = list.map(featuredCard).join("");
+    if (still) {
+      box.innerHTML = '<div class="cms-marq manual" tabindex="0" aria-label="' + label + '"><div class="cms-track">' + cards + "</div></div>";
       return;
     }
-    box.innerHTML = '<div class="cms-track" tabindex="0" aria-label="' + esc(sec.querySelector("h2") ? sec.querySelector("h2").textContent : "") + '">' + list.map(featuredCard).join("") + "</div>";
-    var track = box.firstChild, few = list.length <= 4;
-    [prev, next].forEach(function (b) { if (b) b.setAttribute("aria-disabled", few ? "true" : "false"); });
-    if (few || box._wired) { box._track = track; return; }
-    box._wired = true; box._track = track;
-    function step(dir) {
-      var tr = box._track, card = tr.firstChild, w = card ? card.getBoundingClientRect().width + 24 : tr.clientWidth;
-      var end = tr.scrollLeft + tr.clientWidth >= tr.scrollWidth - 4;
-      if (dir > 0 && end) tr.scrollTo({ left: 0 });
-      else if (dir < 0 && tr.scrollLeft <= 4) tr.scrollTo({ left: tr.scrollWidth });
-      else tr.scrollBy({ left: dir * w });
-    }
-    if (prev) prev.addEventListener("click", function (e) { e.preventDefault(); step(-1); });
-    if (next) next.addEventListener("click", function (e) { e.preventDefault(); step(1); });
-    var paused = false;
+    // un "juego" con al menos 5 tarjetas (más de las que caben a la vista), y una copia
+    // detrás para que el final empalme con el inicio
+    var set = cards; while (set.split('class="card"').length - 1 < 5) set += cards;
+    var copy = set.replace(/<a /g, '<a tabindex="-1" ');
+    box.innerHTML = '<div class="cms-marq" aria-label="' + label + '"><div class="cms-track">' + set +
+      '</div></div>';
+    var track = box.querySelector(".cms-track"), n = track.children.length;
+    track.insertAdjacentHTML("beforeend", copy);
+    for (var i = n; i < track.children.length; i++) track.children[i].setAttribute("aria-hidden", "true");
+    box._track = track; box._n = n; box._x = 0;
+    if (box._wired) return;
+    box._wired = true;
+    var paused = false, last = 0;
     box.addEventListener("mouseenter", function () { paused = true; });
     box.addEventListener("mouseleave", function () { paused = false; });
     box.addEventListener("focusin", function () { paused = true; });
     box.addEventListener("focusout", function () { paused = false; });
-    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      setInterval(function () { if (!paused && !document.hidden) step(1); }, 5000);
-    }
+    box.addEventListener("touchstart", function () { paused = true; }, { passive: true });
+    box.addEventListener("touchend", function () { paused = false; });
+    box.addEventListener("touchcancel", function () { paused = false; });
+    (function frame(now) {
+      var tr = box._track, dt = last ? Math.min(now - last, 50) : 0;
+      last = now;
+      if (tr && tr.isConnected && !paused) {
+        var first = tr.children[0], twin = tr.children[box._n];
+        var loop = twin ? twin.offsetLeft - first.offsetLeft : 0;
+        if (loop > 0) {
+          box._x = (box._x + SPEED * dt / 1000) % loop;
+          tr.style.transform = "translateX(" + (-box._x) + "px)";
+        }
+      }
+      requestAnimationFrame(frame);
+    })(0);
   }
 
   // ---------------- categorías (Inicio) ----------------
@@ -518,6 +540,58 @@
     })(0);
   }
 
+  // ---------------- Sobre mí: habilidades (logos) y link del currículum ----------------
+  // Las habilidades y el link se editan en el panel → pestaña "Sobre mí".
+  var SKL_CSS = [
+    ".skl{display:inline-flex;align-items:center;justify-content:center;width:84px;height:84px;transition:transform .25s cubic-bezier(.3,1.6,.5,1)}",
+    ".skl:nth-child(odd){transform:rotate(-6deg)}.skl:nth-child(even){transform:rotate(5deg)}",
+    ".skl:hover{transform:rotate(0) scale(1.12)}",
+    // borde crema + línea azul + sombra: el mismo acabado de los stickers del sitio
+    ".skl img{max-width:100%;max-height:100%;object-fit:contain;pointer-events:none;-webkit-user-drag:none;user-select:none;" +
+      "filter:drop-shadow(3px 0 0 #EDE6D9) drop-shadow(-3px 0 0 #EDE6D9) drop-shadow(0 3px 0 #EDE6D9) drop-shadow(0 -3px 0 #EDE6D9)" +
+      " drop-shadow(1.5px 0 0 #0D367D) drop-shadow(-1.5px 0 0 #0D367D) drop-shadow(0 1.5px 0 #0D367D) drop-shadow(0 -1.5px 0 #0D367D)" +
+      " drop-shadow(0 5px 0 rgba(13,54,125,.35))}",
+    "[data-cv][aria-disabled=true]{opacity:.45;pointer-events:none}",
+    "@media (max-width:900px){.skl{width:64px;height:64px}}"
+  ].join("\n");
+  var SKL_DEMO = ["[Figma]", "[Illustrator]", "[After Effects]", "[Photoshop]", "[InDesign]", "[Premiere Pro]"];
+  function bootAbout() {
+    if (!/^Sobre-Mi(-Claro)?\.dc\.html$/.test(page)) return;
+    var st = document.createElement("style"); st.textContent = SKL_CSS; document.head.appendChild(st);
+    var ok = C.supabaseUrl && C.supabaseAnonKey;
+    var skills = null, cv = null;
+    var askSkills = ok ? api("skills?select=name,image_url&visible=eq.true&order=sort.asc,created_at.asc") : Promise.resolve([]);
+    var askCv = ok ? api("site_settings?select=value&key=eq.cv_url") : Promise.resolve([]);
+    function paint() {
+      var box = document.querySelector("[data-skills]");
+      if (box && skills && box.getAttribute("data-skills") !== "ok") {
+        box.setAttribute("data-skills", "ok");
+        box.innerHTML = skills.length
+          ? skills.map(function (s) {
+              return '<span class="skl" title="' + esc(s.name) + '"><img src="' + esc(s.image_url) + '" alt="' + esc(s.name) + '" loading="lazy" decoding="async"></span>';
+            }).join("")
+          : SKL_DEMO.map(function (n) { return '<div class="st bd sk" style="font-size:16px">' + esc(n) + "</div>"; }).join("");
+      }
+      var a = document.querySelector("[data-cv]");
+      if (a && a.getAttribute("data-cv") !== "ok") {
+        a.setAttribute("data-cv", "ok");
+        if (cv) { a.href = cv; a.removeAttribute("aria-disabled"); }
+        else { a.removeAttribute("href"); a.setAttribute("aria-disabled", "true"); }
+      }
+    }
+    Promise.all([
+      askSkills.then(function (r) { skills = r || []; }, function () { skills = []; }),
+      askCv.then(function (r) {
+        var v = r && r[0] && r[0].value ? String(r[0].value).trim() : "";
+        cv = /^https?:\/\/\S+$/i.test(v) ? v : "";
+      }, function () { cv = ""; })
+    ]).then(function () {
+      paint();
+      // el runtime puede volver a montar la sección (idioma/tema): volver a pintar
+      new MutationObserver(paint).observe(document.documentElement, { childList: true, subtree: true });
+    });
+  }
+
   // ---------------- arranque ----------------
   function skeleton() {
     document.querySelectorAll("[data-cms]").forEach(function (b) {
@@ -582,6 +656,7 @@
   }
   load(); // empieza a pedir datos mientras la página se monta
   bootStickers();
+  bootAbout();
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
   else boot();
 })();
