@@ -103,7 +103,9 @@
     box.className = "lv-intro";
     box.setAttribute("aria-hidden", "true"); // decorativa: el contenido de la página sigue disponible
     views.forEach(function (v) { box.appendChild(v.svg); });
-    document.body.appendChild(box);
+    // se monta en la raíz del documento: no espera al <body>, que el navegador crea recién después de
+    // descargar los scripts del <head> (en la web eso tardaba ~3 s y dejaba la cortina vacía)
+    root.appendChild(box);
     root.classList.remove("lv-intro-wait");
     views.forEach(function (v) {
       var w = v.svg.getBoundingClientRect().width;
@@ -136,12 +138,8 @@
   function ready() {
     shapes.then(function (sh) { start([build("g", sh[0]), build("c", sh[1])]); }, finish);
   }
-  // arranca apenas existe <body> (sin esperar a que termine de cargar toda la página: con una conexión
-  // lenta, las fuentes externas podían retrasar el logo y dejar la cortina vacía unos segundos)
-  var began = false;
-  function begin() { if (began || !document.body) return; began = true; ready(); }
-  (function waitBody(n) { if (began) return; if (document.body) return begin(); if (n < 500) setTimeout(function () { waitBody(n + 1); }, 10); })(0);
-  document.addEventListener("DOMContentLoaded", begin);
+  // arranca en cuanto llegan los SVG del logo, sin esperar a que cargue el resto de la página
+  ready();
   // si la pestaña queda oculta durante la intro, no tiene sentido seguirla: se quita
   on(document, "visibilitychange", function () { if (document.hidden) finish(); });
 })();
