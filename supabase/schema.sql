@@ -92,13 +92,16 @@ create table if not exists public.project_images (
   project_id uuid not null references public.projects (id) on delete cascade,
   url text not null,
   path text not null default '',
-  layout text not null default 'full' check (layout in ('full', 'half')),
+  layout text not null default 'full',
   alt_es text not null default '',
   alt_en text not null default '',
   sort int not null default 0,
   created_at timestamptz not null default now()
 );
 create index if not exists project_images_project on public.project_images (project_id, sort);
+alter table public.project_images drop constraint if exists project_images_layout_check;
+alter table public.project_images add constraint project_images_layout_check
+  check (layout in ('full', 'two-thirds', 'half', 'third', 'quarter'));
 
 create table if not exists public.project_tags (
   project_id uuid not null references public.projects (id) on delete cascade,
@@ -238,7 +241,7 @@ grant insert, update, delete on public.skills to authenticated;
 
 -- ---------- Imágenes (Storage) ----------
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('portafolio', 'portafolio', true, 10485760, array['image/webp', 'image/jpeg', 'image/png', 'image/gif', 'image/avif'])
+values ('portafolio', 'portafolio', true, 52428800, array['image/webp', 'image/jpeg', 'image/png', 'image/gif', 'image/avif', 'video/mp4', 'video/webm'])
 on conflict (id) do update set public = true,
   file_size_limit = excluded.file_size_limit,
   allowed_mime_types = excluded.allowed_mime_types;

@@ -18,7 +18,7 @@
 
   var T = {
     es: {
-      project: "Proyecto", piece: "Pieza", viewCase: "Ver caso →", viewPiece: "Ver pieza →",
+      project: "Proyecto", piece: "Pieza", viewCase: "Ver →", viewPiece: "Ver pieza →",
       all: "Todos", projects: "Proyectos", pieces: "Piezas", search: "Buscar", clear: "Limpiar filtros",
       results: function (n) { return n + (n === 1 ? " resultado" : " resultados"); },
       none: "Sin resultados", noneText: "Prueba con otra categoría o limpia los filtros.",
@@ -34,7 +34,7 @@
       viewAll: "Ver Todos", viewAllText: "Todo el trabajo en un solo lugar.", video: "Ver video", filters: "Filtros"
     },
     en: {
-      project: "Project", piece: "Piece", viewCase: "View case →", viewPiece: "View piece →",
+      project: "Project", piece: "Piece", viewCase: "View →", viewPiece: "View piece →",
       all: "All", projects: "Projects", pieces: "Pieces", search: "Search", clear: "Clear filters",
       results: function (n) { return n + (n === 1 ? " result" : " results"); },
       none: "No results", noneText: "Try another category or clear the filters.",
@@ -63,6 +63,8 @@
     ".cms-msg h3{margin:0}.cms-msg p{margin:0}",
     ".cms-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:372px;grid-auto-flow:dense;gap:24px}",
     ".cms-grid .pc{display:flex;flex-direction:column}",
+    ".cms-frame{aspect-ratio:4/3;overflow:hidden;border:2px solid #558AE7;border-radius:12px;background:#0D367D}.cms-frame .cms-img{width:100%;height:100%;border:0;border-radius:0}",
+    ".tag.pz{background:#0D367D;color:#EDE6D9;box-shadow:0 0 0 1.5px #EDE6D9}",
     // Zoom al pasar el cursor por un proyecto: el de encima crece un poco y los demás se encogen.
     // Solo con mouse (no en pantallas táctiles) y sin "reducir movimiento".
     "@media (hover:hover) and (prefers-reduced-motion:no-preference){" +
@@ -77,12 +79,12 @@
     ".cms-modal{width:min(1040px,100%);max-height:calc(100vh - 48px);overflow:auto;box-sizing:border-box;padding:28px;display:grid;grid-template-columns:1.2fr 1fr;gap:36px;border-radius:24px;animation:qin .35s cubic-bezier(.3,1.4,.5,1)}",
     "@keyframes qin{from{opacity:0;transform:translateY(18px) rotate(-1deg)}}",
     ".cms-modal .cms-img{aspect-ratio:4/3;object-fit:contain}",
-    ".cms-gal{display:grid;gap:32px}.cms-gal .row2{display:grid;grid-template-columns:1fr 1fr;gap:32px}",
-    ".cms-gal img{display:block;width:100%;height:auto;border:2px solid #558AE7;border-radius:12px;box-sizing:border-box}",
+    ".cms-gal{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:32px;align-items:start}",
+    ".cms-gal img,.cms-gal video{display:block;width:100%;height:auto;border:2px solid #558AE7;border-radius:12px;box-sizing:border-box}",
     ".cms-video{position:relative;width:100%;aspect-ratio:16/9;border:2px solid #558AE7;border-radius:12px;overflow:hidden}.cms-video iframe{position:absolute;inset:0;width:100%;height:100%;border:0}",
     "@media (max-width:1000px){.cms-track{grid-auto-columns:calc((100cqw - 24px)/2)}.cms-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.cms-modal{grid-template-columns:1fr}}",
-    "@media (max-width:560px){.cms-grid{grid-template-columns:minmax(0,1fr);grid-auto-rows:auto;gap:18px}.cms-grid>*{grid-column:auto!important}.cms-grid .pc{min-height:330px}}",
-    "@media (max-width:900px){.cms-sep{display:none!important}.cms-q{margin-left:0!important;flex-basis:100%}.cms-q input{flex:1;width:auto!important}.cms-gal,.cms-gal .row2{gap:16px}.cms-modal{padding:18px;gap:18px;max-height:calc(100vh - 20px)}}"
+    "@media (max-width:560px){.cms-gal>*{grid-column:1/-1!important}.cms-grid{grid-template-columns:minmax(0,1fr);grid-auto-rows:auto;gap:18px}.cms-grid>*{grid-column:auto!important}.cms-grid .pc{min-height:330px}}",
+    "@media (max-width:900px){.cms-sep{display:none!important}.cms-q{margin-left:0!important;flex-basis:100%}.cms-q input{flex:1;width:auto!important}.cms-gal{gap:16px}.cms-modal{padding:18px;gap:18px;max-height:calc(100vh - 20px)}}"
   ].join("\n");
 
   // ---------------- utilidades ----------------
@@ -138,10 +140,17 @@
   }
 
   // ---------------- tarjetas ----------------
+  // Encuadre elegido en el panel, guardado al final del enlace de la portada: #encuadre=x,y,zoom
+  function framed(url, alt) {
+    if (!url) return img(url, alt, "aspect-ratio:4/3");
+    var m = url.match(/#encuadre=(\d{1,3}),(\d{1,3}),(\d(?:\.\d+)?)$/);
+    var x = m ? +m[1] : 50, y = m ? +m[2] : 50, z = m ? +m[3] : 1;
+    return '<div class="cms-frame">' + img(url, alt, "object-position:" + x + "% " + y + "%;transform-origin:" + x + "% " + y + "%;transform:scale(" + z + ")") + "</div>";
+  }
   function featuredCard(p) {
     var L = t();
-    return '<div class="card">' + img(p.cover_url, f(p, "title"), "aspect-ratio:4/3") +
-      '<p style="margin:14px 0 6px"><span class="tag">' + esc(f(p.category, "name") || (p.kind === "pieza" ? L.piece : L.project)) + "</span></p>" +
+    return '<div class="card">' + framed(p.cover_url, f(p, "title")) +
+      '<p style="margin:14px 0 6px"><span class="tag' + (p.kind === "pieza" ? " pz" : "") + '">' + esc(f(p.category, "name") || (p.kind === "pieza" ? L.piece : L.project)) + "</span></p>" +
       '<h3 class="sk" style="font-size:20px">' + esc(f(p, "title")) + "</h3>" +
       '<a href="' + link(p) + '" style="font-weight:700;display:inline-block;margin-top:12px;text-decoration:underline">' + (p.kind === "pieza" ? L.viewPiece : L.viewCase) + "</a></div>";
   }
@@ -156,9 +165,9 @@
         '<a class="btn" href="' + link(p) + '" style="flex:none">' + L.viewCase + "</a></div></div>";
     }
     return '<div class="pc"><button class="cms-zoom" data-piece="' + i + '" aria-label="' + esc(f(p, "title")) + '">' + img(p.cover_url, f(p, "title"), "") + "</button>" +
-      '<div style="padding:10px 14px;display:flex;justify-content:space-between;align-items:center;gap:8px">' +
-      '<a href="' + link(p) + '" style="font-size:14px;font-weight:700;text-decoration:underline">' + esc(f(p, "title")) + "</a>" +
-      (cat ? '<span class="tag o" style="flex:none">' + cat + "</span>" : "") + "</div></div>";
+      '<div style="padding:10px 14px 12px">' +
+      '<span class="tag pz">' + L.piece.toUpperCase() + "</span>" + (cat ? ' <span class="tag o">' + cat + "</span>" : "") +
+      '<a href="' + link(p) + '" style="display:block;margin-top:8px;font-size:14px;font-weight:700;text-decoration:underline">' + esc(f(p, "title")) + "</a></div></div>";
   }
 
   // ---------------- destacados (carrusel) ----------------
@@ -356,7 +365,7 @@
     ov.innerHTML = '<div class="card cms-modal" role="dialog" aria-modal="true" aria-labelledby="cms-pt">' +
       img(p.cover_url, f(p, "title"), "") +
       '<div style="display:flex;flex-direction:column;gap:14px"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px">' +
-      (cat ? '<span class="tag">' + esc(cat) + "</span>" : "<span></span>") +
+      '<span><span class="tag pz">' + L.piece.toUpperCase() + "</span>" + (cat ? ' <span class="tag o">' + esc(cat) + "</span>" : "") + "</span>" +
       '<button class="btn o" data-x style="padding:8px 16px">' + L.close + "</button></div>" +
       '<h2 class="sk" id="cms-pt" style="font-size:34px">' + esc(f(p, "title")) + "</h2>" +
       '<p style="margin:0">' + (cat ? "<b>" + L.category + "</b> " + esc(cat) + "<br>" : "") + (p.year ? "<b>" + L.year + "</b> " + esc(p.year) : "") + "</p>" +
@@ -401,23 +410,22 @@
     if (m) return "https://player.vimeo.com/video/" + m[1];
     return "";
   }
+  var SPAN = { full: 12, "two-thirds": 8, half: 6, third: 4, quarter: 3 };
+  function media(url, alt) {
+    var m = url.match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:export=\w+&)?id=)([\w-]{10,})/);
+    var src = m ? "https://drive.google.com/file/d/" + m[1] + "/preview" : videoEmbed(url);
+    if (src) return '<div class="cms-video"><iframe src="' + esc(src) + '" title="' + esc(alt) + '" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen loading="lazy"></iframe></div>';
+    if (/\.(mp4|webm)(\?|$)/i.test(url)) return '<video src="' + esc(url) + '" aria-label="' + esc(alt) + '" controls playsinline preload="metadata"></video>';
+    return '<img src="' + esc(url) + '" alt="' + esc(alt) + '" loading="lazy" decoding="async">';
+  }
   function gallery(p) {
-    var out = [], half = [];
-    var flush = function () {
-      if (!half.length) return;
-      out.push(half.length === 1 ? half[0] : '<div class="row2">' + half.join("") + "</div>");
-      half = [];
-    };
-    p.images.forEach(function (im) {
-      var tag = '<img src="' + esc(im.url) + '" alt="' + esc(f(im, "alt") || f(p, "title")) + '" loading="lazy" decoding="async">';
-      if (im.layout === "half") { half.push(tag); if (half.length === 2) flush(); }
-      else { flush(); out.push(tag); }
+    var out = p.images.map(function (im) {
+      return '<div style="grid-column:span ' + (SPAN[im.layout] || 12) + '">' + media(im.url, f(im, "alt") || f(p, "title")) + "</div>";
     });
-    flush();
     if (p.video_url) {
       var src = videoEmbed(p.video_url);
-      out.push(src ? '<div class="cms-video"><iframe src="' + esc(src) + '" title="' + esc(f(p, "title")) + '" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen loading="lazy"></iframe></div>'
-        : '<a class="btn" href="' + esc(p.video_url) + '" target="_blank" rel="noopener">' + t().video + "</a>");
+      out.push('<div style="grid-column:span 12">' + (src ? '<div class="cms-video"><iframe src="' + esc(src) + '" title="' + esc(f(p, "title")) + '" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen loading="lazy"></iframe></div>'
+        : '<a class="btn" href="' + esc(p.video_url) + '" target="_blank" rel="noopener">' + t().video + "</a>") + "</div>");
     }
     return out.length ? '<section class="sec cms-gal">' + out.join("") + "</section>" : "";
   }
@@ -436,7 +444,9 @@
     var tags = DATA.tags.filter(function (g) { return p.tagIds.indexOf(g.id) >= 0; });
     var cat = f(p.category, "name");
     var head = '<div style="display:flex;gap:10px;margin-bottom:20px;flex-wrap:wrap">' +
-      '<span class="tag">' + esc(cat || (kind === "pieza" ? L.piece : L.project)) + "</span>" +
+      (kind === "pieza"
+        ? '<span class="tag pz">' + L.piece.toUpperCase() + "</span>" + (cat ? '<span class="tag o">' + esc(cat) + "</span>" : "")
+        : '<span class="tag">' + esc(cat || L.project) + "</span>") +
       tags.map(function (g) { return '<span class="tag o">' + esc(f(g, "name")) + "</span>"; }).join("") + "</div>" +
       '<h1 class="sk" style="font-size:72px">' + esc(f(p, "title")) + "</h1>" +
       (f(p, "summary") ? '<p style="font-size:20px;max-width:760px;margin:20px 0 36px">' + para(f(p, "summary")) + "</p>" : '<div style="height:36px"></div>');

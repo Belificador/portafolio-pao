@@ -604,17 +604,49 @@ async function upload(file, projectId) {
   if (error) throw error;
   return { path, url: sb.storage.from(BUCKET).getPublicUrl(path).data.publicUrl };
 }
+// ---------------------------------------------------------------- galería: tipos de archivo y enlaces
+const SIZES = [["full", "Ancho completo", 12], ["two-thirds", "Dos tercios", 8], ["half", "Mitad (2 columnas)", 6], ["third", "Un tercio (3 columnas)", 4], ["quarter", "Un cuarto (4 columnas)", 3]];
+const VIDEO_TYPES = { "video/mp4": "mp4", "video/webm": "webm" };
+const MAX_MB = 50;
+const SQL_HINT = "Falta ejecutar supabase/migracion-galeria.sql en Supabase → SQL Editor";
+const isVideoFile = (url) => /\.(mp4|webm)(\?|$)/i.test(url);
+const driveId = (url) => (url.match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:export=\w+&)?id=)([\w-]{10,})/) || [])[1];
+function linkKind(url) {
+  if (!/^https?:\/\/\S+$/i.test(url)) return "";
+  if (driveId(url)) return "Google Drive";
+  if (/(youtube\.com\/(watch\?v=|shorts\/|embed\/)|youtu\.be\/)[\w-]{6,}/i.test(url)) return "YouTube";
+  if (/vimeo\.com\/(video\/)?\d+/i.test(url)) return "Vimeo";
+  if (isVideoFile(url)) return "Video";
+  return /\.(gif|png|jpe?g|webp|avif)(\?|$)/i.test(url) ? "Imagen" : "";
+}
+function mediaPreview(url) {
+  const kind = linkKind(url);
+  if (isVideoFile(url)) return h("video", { src: url, controls: true, preload: "metadata", playsinline: true });
+  if (kind === "Google Drive") return h("iframe", { src: `https://drive.google.com/file/d/${driveId(url)}/preview`, title: "Vista previa de Drive", loading: "lazy" });
+  if (kind === "YouTube" || kind === "Vimeo") return h("a", { class: "gi-link", href: url, target: "_blank", rel: "noopener" }, `▶ ${kind}`);
+  return h("img", { src: url, alt: "" });
+}
+async function uploadMedia(file, projectId) {
+  if (file.size > MAX_MB * 1048576 && (file.type === "image/gif" || VIDEO_TYPES[file.type])) throw new Error(`Pesa más de ${MAX_MB} MB: súbelo a Drive y añade el enlace`);
+  const ext = VIDEO_TYPES[file.type];
+  if (!ext) return upload(file, projectId);
+  const path = `projects/${projectId}/${uuid()}.${ext}`;
+  const { error } = await sb.storage.from(BUCKET).upload(path, file, { contentType: file.type, cacheControl: "31536000", upsert: false });
+  if (error) throw error;
+  return { path, url: sb.storage.from(BUCKET).getPublicUrl(path).data.publicUrl };
+}
 async function removeFiles(paths) {
   const list = paths.filter(Boolean);
   if (list.length) await sb.storage.from(BUCKET).remove(list);
 }
-function dropZone(label, multiple, onFiles) {
-  const input = h("input", { type: "file", accept: "image/*", multiple: multiple ? true : null, onchange: () => { onFiles([...input.files]); input.value = ""; } });
+function dropZone(label, multiple, onFiles, accept = "image/*") {
+  const ok = (f) => accept.split(",").some((a) => a.endsWith("/*") ? f.type.startsWith(a.slice(0, -1)) : f.type === a);
+  const input = h("input", { type: "file", accept, multiple: multiple ? true : null, onchange: () => { onFiles([...input.files]); input.value = ""; } });
   const z = h("label", { class: "drop", tabindex: 0, onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); } } },
     h("b", {}, label), h("small", { class: "muted" }, "Arrastra aquí o haz clic · se optimizan al subir"), input);
   z.addEventListener("dragover", (e) => { e.preventDefault(); z.classList.add("over"); });
   z.addEventListener("dragleave", () => z.classList.remove("over"));
-  z.addEventListener("drop", (e) => { e.preventDefault(); z.classList.remove("over"); onFiles([...e.dataTransfer.files].filter((f) => f.type.startsWith("image/"))); });
+  z.addEventListener("drop", (e) => { e.preventDefault(); z.classList.remove("over"); const files = [...e.dataTransfer.files].filter(ok); if (files.length) onFiles(files); });
   return z;
 }
 
@@ -666,7 +698,9 @@ async function viewEditor(id) {
   const slug = h("input", { class: "in", value: p.slug, oninput: () => { slugTouched = true; markDirty(); } });
   const client = h("input", { class: "in", value: p.client || "", oninput: markDirty });
   const year = h("input", { class: "in", value: p.year || "", inputmode: "numeric", oninput: markDirty });
-  const video = h("input", { class: "in", value: p.video_url || "", placeholder: "https://youtube.com/… o vimeo.com/…", oninput: markDirty });
+  // el antiguo campo "Video" pasa a la galería (si es un enlace que ella sabe mostrar)
+  let oldVideo = p.video_url || "";
+  if (oldVideo && linkKind(oldVideo)) { images.push({ url: oldVideo, path: "", layout: "full", alt_es: "", alt_en: "" }); oldVideo = ""; }
   const cat = h("select", { class: "in", onchange: markDirty }, h("option", { value: "" }, "— Sin categoría —"),
     state.categories.map((c) => h("option", { value: c.id, selected: p.category_id === c.id ? true : null }, c.name_es)));
   cat.value = p.category_id || "";
@@ -685,9 +719,57 @@ async function viewEditor(id) {
     return b;
   }));
 
+  // --- encuadre de la portada en Destacados (viaja al final del enlace: #encuadre=x,y,zoom)
+  const frameBox = h("div", { class: "frm" });
+  const drawFrame = () => {
+    if (!p.cover_url) return frameBox.replaceChildren();
+    const [base, hash] = p.cover_url.split("#encuadre=");
+    let [x, y, z] = hash ? hash.split(",").map(Number) : [50, 50, 1];
+    const pic = h("img", { src: base, alt: "Así se verá en Destacados", draggable: "false" });
+    const view = h("div", { class: "frm-view" }, pic);
+    const range = (label, min, max, step, value, set) => {
+      const el = h("input", { type: "range", min, max, step, oninput: () => { set(Number(el.value)); apply(true); } });
+      el.value = value;
+      return { el, row: h("label", { class: "fld", style: "margin:0" }, label, el) };
+    };
+    const zoom = range("Acercar", 1, 3, 0.05, z, (v) => (z = v));
+    const hor = range("Mover a los lados", 0, 100, 1, x, (v) => (x = v));
+    const ver = range("Mover arriba / abajo", 0, 100, 1, y, (v) => (y = v));
+    const apply = (changed) => {
+      pic.style.objectPosition = pic.style.transformOrigin = `${x}% ${y}%`;
+      pic.style.transform = `scale(${z})`;
+      zoom.el.value = z; hor.el.value = x; ver.el.value = y;
+      if (!changed) return;
+      p.cover_url = x === 50 && y === 50 && z === 1 ? base : `${base}#encuadre=${x},${y},${z}`;
+      markDirty();
+    };
+    // arrastrar la imagen: se desplaza junto con el cursor
+    let last = null;
+    view.addEventListener("pointerdown", (e) => { last = [e.clientX, e.clientY]; view.setPointerCapture(e.pointerId); });
+    view.addEventListener("pointerup", () => (last = null));
+    view.addEventListener("pointercancel", () => (last = null));
+    view.addEventListener("pointermove", (e) => {
+      if (!last || !pic.naturalWidth) return;
+      const w = view.clientWidth, hh = view.clientHeight, k = Math.max(w / pic.naturalWidth, hh / pic.naturalHeight);
+      const spareX = pic.naturalWidth * k * z - w, spareY = pic.naturalHeight * k * z - hh; // lo que queda fuera
+      const clamp = (v) => Math.min(100, Math.max(0, Math.round(v)));
+      if (spareX > 1) x = clamp(x - ((e.clientX - last[0]) / spareX) * 100);
+      if (spareY > 1) y = clamp(y - ((e.clientY - last[1]) / spareY) * 100);
+      last = [e.clientX, e.clientY];
+      apply(true);
+    });
+    apply(false);
+    frameBox.replaceChildren(
+      h("div", {}, h("b", {}, "Encuadre en Destacados (Inicio)"),
+        h("p", { class: "muted", style: "margin:4px 0 0" }, "Arrastra la imagen para elegir qué parte se ve.")),
+      view, zoom.row, hor.row, ver.row,
+      h("button", { type: "button", class: "btn o sm", onclick: () => { x = y = 50; z = 1; apply(true); } }, "Centrar de nuevo"));
+  };
+
   // --- portada
   const coverBox = h("div", { class: "cover" });
   const drawCover = () => {
+    drawFrame();
     coverBox.replaceChildren(
       p.cover_url ? h("img", { src: p.cover_url, alt: "Portada" }) : h("div", { class: "ph" }, "Sin portada"),
       h("div", { style: "display:grid;gap:10px;min-width:240px" },
@@ -707,34 +789,59 @@ async function viewEditor(id) {
 
   // --- galería
   const galBox = h("div", { class: "gal" });
+  let dragFrom = null;
+  const move = (from, to) => { images.splice(to, 0, ...images.splice(from, 1)); markDirty(); drawGal(); };
+  const addFiles = async (files) => {
+    for (const [n, file] of files.entries()) {
+      toast(`Subiendo ${n + 1} de ${files.length}…`);
+      try {
+        const r = await uploadMedia(file, p.id);
+        uploaded.push(r.path);
+        images.push({ url: r.url, path: r.path, layout: "full", alt_es: "", alt_en: "" });
+        markDirty(); drawGal();
+        toast("Listo (falta guardar)");
+      } catch (e) {
+        if (VIDEO_TYPES[file.type] && /mime|size|exceeded/i.test(e.message)) toast(SQL_HINT, true);
+        else fail(e, `No se pudo subir ${file.name}`);
+      }
+    }
+  };
+  const linkIn = h("input", { class: "in", type: "url", placeholder: "Pega un enlace de Drive, YouTube o Vimeo", "aria-label": "Enlace de video", style: "margin:0;flex:1;min-width:220px",
+    onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); addLink(); } } });
+  const addLink = () => {
+    const url = linkIn.value.trim();
+    const kind = linkKind(url);
+    if (!kind) return toast("Ese enlace no sirve. En Drive usa “Compartir → Copiar enlace” de un archivo (no de una carpeta)", true);
+    images.push({ url, path: "", layout: "full", alt_es: "", alt_en: "" });
+    linkIn.value = ""; markDirty(); drawGal();
+    toast(kind === "Google Drive" ? "Añadido. En Drive debe estar como “Cualquier persona con el enlace”" : "Añadido (falta guardar)");
+  };
   const drawGal = () => {
-    galBox.replaceChildren(
-      ...images.map((im, i) => h("div", { class: "gi" },
-        h("img", { src: im.url, alt: "" }),
-        h("label", { class: "fld", style: "margin:0" }, "Tamaño",
-          (() => { const s = h("select", { class: "in", onchange: (e) => { im.layout = e.target.value; markDirty(); } },
-            h("option", { value: "full" }, "Ancho completo"), h("option", { value: "half" }, "Media columna (se agrupan de a 2)")); s.value = im.layout; return s; })()),
+    galBox.replaceChildren(...images.map((im, i) => {
+      const size = h("select", { class: "in", onchange: (e) => { im.layout = e.target.value; markDirty(); drawGal(); } },
+        SIZES.map(([v, label]) => h("option", { value: v }, label)));
+      size.value = im.layout;
+      const handle = h("div", { class: "gi-drag", draggable: "true", title: "Arrastra para reordenar",
+        ondragstart: (e) => { dragFrom = i; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(i)); },
+        ondragend: () => { dragFrom = null; } }, "⠿ Arrastrar");
+      return h("div", { class: "gi", style: `--span:${(SIZES.find((x) => x[0] === im.layout) || SIZES[0])[2]}`,
+        ondragover: (e) => { if (dragFrom !== null) e.preventDefault(); },
+        ondrop: (e) => { if (dragFrom === null) return; e.preventDefault(); const from = dragFrom; dragFrom = null; if (from !== i) move(from, i); } },
+        handle, mediaPreview(im.url),
+        h("label", { class: "fld", style: "margin:0" }, "Tamaño", size),
         h("div", { class: "row" },
           h("input", { class: "in", style: "margin:0", placeholder: "Texto alternativo ES", value: im.alt_es || "", oninput: (e) => { im.alt_es = e.target.value; markDirty(); } })),
         h("div", { class: "row" },
           h("input", { class: "in", style: "margin:0", placeholder: "Alt text EN", value: im.alt_en || "", oninput: (e) => { im.alt_en = e.target.value; markDirty(); } })),
         h("div", { class: "row" },
           h("span", {},
-            h("button", { type: "button", class: "btn o sm icon", "aria-label": "Mover antes", disabled: i === 0, onclick: () => { [images[i - 1], images[i]] = [images[i], images[i - 1]]; markDirty(); drawGal(); } }, "←"), " ",
-            h("button", { type: "button", class: "btn o sm icon", "aria-label": "Mover después", disabled: i === images.length - 1, onclick: () => { [images[i + 1], images[i]] = [images[i], images[i + 1]]; markDirty(); drawGal(); } }, "→")),
-          h("button", { type: "button", class: "btn danger sm", onclick: () => { removed.push(im.path); images.splice(i, 1); markDirty(); drawGal(); } }, "Quitar")))),
-      dropZone("Añadir imágenes", true, async (files) => {
-        for (const [n, f] of files.entries()) {
-          toast(`Subiendo ${n + 1} de ${files.length}…`);
-          try {
-            const r = await upload(f, p.id);
-            uploaded.push(r.path);
-            images.push({ url: r.url, path: r.path, layout: "full", alt_es: "", alt_en: "" });
-            markDirty(); drawGal();
-          } catch (e) { fail(e, `No se pudo subir ${f.name}`); }
-        }
-        toast("Imágenes listas (falta guardar)");
-      }));
+            h("button", { type: "button", class: "btn o sm icon", "aria-label": "Mover antes", disabled: i === 0, onclick: () => move(i, i - 1) }, "←"), " ",
+            h("button", { type: "button", class: "btn o sm icon", "aria-label": "Mover después", disabled: i === images.length - 1, onclick: () => move(i, i + 1) }, "→")),
+          h("button", { type: "button", class: "btn danger sm", onclick: () => { removed.push(im.path); images.splice(i, 1); markDirty(); drawGal(); } }, "Quitar")));
+    }),
+      h("div", { class: "gal-add" },
+        dropZone("Añadir imágenes, GIF o videos (MP4, WebM)", true, addFiles, "image/*,video/mp4,video/webm"),
+        h("div", { class: "gal-link" }, linkIn, h("button", { type: "button", class: "btn sm", onclick: addLink }, "Añadir enlace"))));
   };
   drawGal();
 
@@ -759,7 +866,7 @@ async function viewEditor(id) {
     slug.value = s;
     const row = {
       id: p.id, slug: s, kind: $('input[name=kind]:checked').value, category_id: cat.value || null,
-      client: client.value.trim(), year: year.value.trim(), video_url: video.value.trim(),
+      client: client.value.trim(), year: year.value.trim(), video_url: oldVideo,
       cover_url: p.cover_url || "", cover_path: p.cover_path || "",
       published: pub.checked, featured: feat.checked, sort: p.sort || 0,
     };
@@ -774,7 +881,7 @@ async function viewEditor(id) {
       if (keepIds.length) del = del.not("id", "in", `(${keepIds.join(",")})`);
       const r2 = await del; if (r2.error) throw r2.error;
       const imgRows = images.map((im, i) => ({ id: im.id || uuid(), project_id: p.id, url: im.url, path: im.path || "", layout: im.layout, alt_es: im.alt_es || "", alt_en: im.alt_en || "", sort: i }));
-      if (imgRows.length) { const r3 = await sb.from("project_images").upsert(imgRows); if (r3.error) throw r3.error; imgRows.forEach((r, i) => (images[i].id = r.id)); }
+      if (imgRows.length) { const r3 = await sb.from("project_images").upsert(imgRows); if (r3.error) throw (/layout_check/.test(r3.error.message) ? new Error(SQL_HINT) : r3.error); imgRows.forEach((r, i) => (images[i].id = r.id)); }
       // etiquetas
       const r4 = await sb.from("project_tags").delete().eq("project_id", p.id); if (r4.error) throw r4.error;
       if (chosen.size) { const r5 = await sb.from("project_tags").insert([...chosen].map((tag_id) => ({ project_id: p.id, tag_id }))); if (r5.error) throw r5.error; }
@@ -816,7 +923,6 @@ async function viewEditor(id) {
         h("label", { class: "fld" }, "Año", year),
         h("label", { class: "fld" }, "Enlace (slug) ", h("small", {}, "se crea del título"), slug)),
       h("div", { class: "fld" }, "Etiquetas (filtros) ", h("small", {}, "toca para activar"), chips),
-      h("label", { class: "fld" }, "Video (opcional) ", h("small", {}, "YouTube o Vimeo; se muestra en la galería"), video),
       h("div", { class: "acts", style: "gap:28px" },
         h("label", { class: "chk" }, pub, "Publicado (visible en el sitio; sin marcar = borrador oculto)"),
         h("label", { class: "chk" }, feat, "★ Destacado (aparece primero en el carrusel de Inicio)"))),
@@ -824,9 +930,9 @@ async function viewEditor(id) {
       h("p", { class: "muted", style: "margin:-8px 0 16px" }, "Título y resumen son obligatorios. Los demás son opcionales, pero si llenas uno en un idioma, llénalo también en el otro."),
       textRows),
     h("section", { class: "card" }, h("h3", { class: "sk" }, "Portada"),
-      h("p", { class: "muted", style: "margin:-8px 0 16px" }, "Imagen de las tarjetas, la cabecera del caso y la ventana de pieza."), coverBox),
+      h("p", { class: "muted", style: "margin:-8px 0 16px" }, "Imagen de las tarjetas, la cabecera del caso y la ventana de pieza."), coverBox, frameBox),
     h("section", { class: "card" }, h("h3", { class: "sk" }, "Galería"),
-      h("p", { class: "muted", style: "margin:-8px 0 16px" }, "Imágenes del detalle, en este orden. Dos seguidas de “media columna” se muestran lado a lado."), galBox),
+      h("p", { class: "muted", style: "margin:-8px 0 16px" }, "Imágenes y videos del detalle. Elige el ancho de cada uno y arrástralos para ordenarlos; así se acomodan también en la página (en el celular van a una columna)."), galBox),
     h("div", { class: "savebar" },
       h("span", { class: "grow" }, err),
       !isNew ? h("button", { class: "btn danger sm", onclick: destroy }, "Eliminar") : null,
