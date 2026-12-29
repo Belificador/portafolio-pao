@@ -373,11 +373,87 @@ function skillPreview(url, name) {
 function niceName(fileName) {
   return fileName.replace(/\.[a-z0-9]+$/i, "").replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 40) || "Programa";
 }
+// [clave, etiqueta, máximo, tipo, ¿ES y EN?]
+const PROFILE = [
+  ["name", "Nombre", 60, "input", false],
+  ["role", "Especialidad / rol", 80, "input", true],
+  ["location", "Ubicación (ciudad, país)", 80, "input", true],
+  ["gender", "Género", 40, "input", true],
+  ["nationality", "Nacionalidad", 60, "input", true],
+  ["birth", "Fecha de nacimiento", 10, "date", false],
+  ["status", "Disponibilidad (ej. Disponible para proyectos)", 60, "input", true],
+  ["headline", "Frase de presentación", 120, "input", true],
+  ["bio", "Biografía", 1200, "textarea", true],
+];
+const saveSettings = (values) => sb.from("site_settings").upsert(
+  Object.entries(values).map(([key, value]) => ({ key, value, updated_at: new Date().toISOString() })));
+
+function profileCard(settings) {
+  const fields = {};
+  const field = (key, label, max, kind) => {
+    const el = h(kind === "textarea" ? "textarea" : "input", { class: "in", type: kind === "date" ? "date" : null, maxlength: max, rows: kind === "textarea" ? 5 : null });
+    el.value = settings[key] || "";
+    fields[key] = el;
+    return h("label", { class: "fld" }, label, el);
+  };
+  const rows = PROFILE.map(([k, label, max, kind, bilingual]) => bilingual
+    ? h("div", { class: "prf-grid" }, field(`profile_${k}_es`, `${label} · ES`, max, kind), field(`profile_${k}_en`, `${label} · EN`, max, kind))
+    : h("div", { class: "prf-grid" }, field(`profile_${k}`, label, max, kind)));
+
+  // El avatar se guarda al subirlo, sin recargar la vista para no borrar lo que se esté escribiendo
+  const preview = h("div", { class: "prf-av" });
+  const removeBtn = h("button", { class: "btn danger sm", onclick: async () => {
+    if (!(await confirmDo("¿Quitar la foto de perfil?"))) return;
+    const old = settings.avatar_path;
+    const { error } = await saveSettings({ avatar_url: "", avatar_path: "" });
+    if (error) return fail(error, "No se pudo quitar la foto");
+    settings.avatar_url = settings.avatar_path = "";
+    showAvatar(); toast("Foto quitada");
+    await removeFiles([old]);
+  } }, "Quitar foto");
+  const showAvatar = () => {
+    preview.replaceChildren(settings.avatar_url ? h("img", { src: settings.avatar_url, alt: "Foto de perfil actual" }) : h("span", {}, "Sin foto"));
+    removeBtn.hidden = !settings.avatar_url;
+  };
+  showAvatar();
+  const addAvatar = async ([file]) => {
+    if (!file) return;
+    toast("Subiendo foto…");
+    try {
+      const { blob, ext, type } = await compress(file, { max: 600, alpha: true });
+      const path = `avatar/${uuid()}.${ext}`;
+      const up = await sb.storage.from(BUCKET).upload(path, blob, { contentType: type, cacheControl: "31536000", upsert: false });
+      if (up.error) throw up.error;
+      const url = sb.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
+      const old = settings.avatar_path;
+      const { error } = await saveSettings({ avatar_url: url, avatar_path: path });
+      if (error) { await removeFiles([path]); throw error; }
+      settings.avatar_url = url; settings.avatar_path = path;
+      showAvatar(); toast("Foto guardada");
+      await removeFiles([old]);
+    } catch (e) { fail(e, "No se pudo subir la foto"); }
+  };
+  const save = async () => {
+    const values = Object.fromEntries(Object.entries(fields).map(([k, el]) => [k, el.value.trim()]));
+    const { error } = await saveSettings(values);
+    if (error) return fail(error, "No se pudo guardar el perfil");
+    Object.assign(settings, values);
+    toast("Perfil guardado");
+  };
+
+  return h("section", { class: "card", style: "margin-bottom:24px" },
+    h("h2", { class: "sk", style: "font-size:24px;margin:0 0 6px" }, "Perfil"),
+    h("p", { style: "margin:0 0 14px" }, "Los datos de tu tarjeta y tu presentación. Todo lo que guardes es público. Un dato vacío no se muestra en la tarjeta; si dejas vacío el inglés, se usa el español."),
+    h("div", { class: "prf-top" }, preview, h("div", {}, dropZone("+ Subir foto de perfil", false, addAvatar), removeBtn)),
+    rows,
+    h("button", { class: "btn sm", onclick: save }, "Guardar perfil"));
+}
+
 async function viewAbout() {
   shell(h("p", { class: "boot" }, "Cargando…"));
   const [sk, cfg] = await Promise.all([
     sb.from("skills").select("*").order("sort").order("created_at"),
-    sb.from("site_settings").select("value").eq("key", "cv_url").maybeSingle()
+    sb.from("site_settings").select("key,value")
   ]);
   const err = sk.error || cfg.error;
   if (err) {
@@ -386,9 +462,10 @@ async function viewAbout() {
       h("p", { class: "muted" }, "Si es la primera vez: en Supabase → SQL Editor, vuelve a ejecutar supabase/schema.sql para crear las tablas nuevas (site_settings y skills).")));
   }
   const list = sk.data || [];
+  const settings = Object.fromEntries((cfg.data || []).map((r) => [r.key, r.value]));
 
   // --- currículum ---
-  const cvIn = h("input", { class: "in", type: "url", inputmode: "url", placeholder: "https://drive.google.com/…", value: (cfg.data && cfg.data.value) || "", maxlength: 2000 });
+  const cvIn = h("input", { class: "in", type: "url", inputmode: "url", placeholder: "https://drive.google.com/…", value: settings.cv_url || "", maxlength: 2000 });
   const cvState = h("p", { class: "muted", style: "margin:8px 0 0" });
   const showState = () => { cvState.textContent = cvIn.value.trim() ? "El botón “Ver currículum” abre este link en una pestaña nueva." : "Sin link: el botón se ve atenuado y no se puede pulsar."; };
   showState();
@@ -470,6 +547,7 @@ async function viewAbout() {
   shell(h("div", {},
     h("div", { class: "head" }, h("h1", {}, "Sobre mí"),
       h("a", { class: "btn o sm", href: "../Sobre-Mi.dc.html#trayectoria", target: "_blank", rel: "noopener" }, "Ver en Sobre mí")),
+    profileCard(settings),
     h("section", { class: "card", style: "margin-bottom:24px" },
       h("h2", { class: "sk", style: "font-size:24px;margin:0 0 6px" }, "Currículum"),
       h("p", { style: "margin:0 0 14px" }, "Link del botón “Ver currículum” de la tarjeta Experiencia. Puede ser un PDF en Google Drive, Dropbox, tu LinkedIn… Asegúrate de que el link se pueda abrir sin iniciar sesión."),

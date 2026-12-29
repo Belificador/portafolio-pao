@@ -554,6 +554,28 @@
     "[data-cv][aria-disabled=true]{opacity:.45;pointer-events:none}",
     "@media (max-width:900px){.skl{width:64px;height:64px}}"
   ].join("\n");
+  // Perfil (tarjeta y presentación): devuelve los textos que reemplazan a los de ejemplo
+  var profile = null;
+  window.perfilVals = function (en) {
+    var p = profile || {};
+    var filled = Object.keys(p).some(function (k) { return /^(profile|avatar)_/.test(k) && p[k]; });
+    var out = { avBg: "#0D367D", avTxt: "[Avatar]", avAlt: "Avatar", r1: "flex", r2: "flex", r3: "flex", r4: "flex", r5: "block" };
+    if (!filled) return out;
+    function val(k) { return (en && p["profile_" + k + "_en"]) || p["profile_" + k + "_es"] || ""; }
+    var birth = /^(\d{4})-(\d{2})-(\d{2})$/.exec(p.profile_birth || "");
+    var rows = [val("location"), val("gender"), val("nationality"), birth ? birth[3] + " / " + birth[2] + " / " + birth[1] : ""];
+    rows.forEach(function (v, i) {
+      out["u" + (i * 2 + 2)] = v;
+      out["r" + (i + 1)] = v ? "flex" : "none";
+    });
+    out.u9 = val("status"); out.r5 = out.u9 ? "block" : "none";
+    if (p.profile_name) { out.t5 = p.profile_name; out.avAlt = p.profile_name; }
+    if (val("role")) out.t6 = val("role");
+    if (val("headline")) out.u10 = val("headline");
+    if (val("bio")) out.u11 = val("bio");
+    if (/^https?:\/\/[^\s"'();\\]+$/.test(p.avatar_url || "")) { out.avBg = 'url("' + p.avatar_url + '") center/cover no-repeat #0D367D'; out.avTxt = ""; }
+    return out;
+  };
   var SKL_DEMO = ["[Figma]", "[Illustrator]", "[After Effects]", "[Photoshop]", "[InDesign]", "[Premiere Pro]"];
   function bootAbout() {
     if (!/^Sobre-Mi(-Claro)?\.dc\.html$/.test(page)) return;
@@ -561,7 +583,7 @@
     var ok = C.supabaseUrl && C.supabaseAnonKey;
     var skills = null, cv = null;
     var askSkills = ok ? api("skills?select=name,image_url&visible=eq.true&order=sort.asc,created_at.asc") : Promise.resolve([]);
-    var askCv = ok ? api("site_settings?select=value&key=eq.cv_url") : Promise.resolve([]);
+    var askCv = ok ? api("site_settings?select=key,value") : Promise.resolve([]);
     function paint() {
       var box = document.querySelector("[data-skills]");
       if (box && skills && box.getAttribute("data-skills") !== "ok") {
@@ -582,7 +604,10 @@
     Promise.all([
       askSkills.then(function (r) { skills = r || []; }, function () { skills = []; }),
       askCv.then(function (r) {
-        var v = r && r[0] && r[0].value ? String(r[0].value).trim() : "";
+        profile = {};
+        (r || []).forEach(function (x) { profile[x.key] = String(x.value || "").trim(); });
+        window.dispatchEvent(new Event("perfil"));
+        var v = profile.cv_url || "";
         cv = /^https?:\/\/\S+$/i.test(v) ? v : "";
       }, function () { cv = ""; })
     ]).then(function () {
